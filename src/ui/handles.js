@@ -17,6 +17,7 @@ import { $, el, toast } from './dom.js';
 import { guideTool } from './guides.js';
 import { dirty } from './loop.js';
 import { measTool } from './measure.js';
+import { drawTool } from './roomdraw.js';
 import { applyAutoMount } from './mounting.js';
 import { changed, render } from './panel.js';
 import { crowdTool } from './panels/crowds.js';
@@ -115,7 +116,7 @@ function hold(btn, e, state) {
 function shown() {
   if (!S.sel || S.sel.kind !== 'proj') return null;
   if (camMode !== 'orbit' && camMode !== 'top') return null;
-  if (guideTool || measTool || crowdTool) return null;
+  if (guideTool || measTool || crowdTool || drawTool) return null;
   return S.projectors.find((p) => p.id === S.sel.id) || null;
 }
 /* where p's picture centre lands: { pt, miss }. Cast again only when the light calculation or the surfaces change */

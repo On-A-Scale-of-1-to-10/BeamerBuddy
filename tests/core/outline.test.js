@@ -5,6 +5,7 @@ import {
   castPlan,
   clampToShape,
   clipToShape,
+  cornersToWalls,
   edges,
   inShape,
   shapeCorners,
@@ -73,4 +74,30 @@ test('a drag stops clr short of a wall, and moving along it is free', () => {
   assert.ok(Math.abs(2 + 10 * t - 9.7) < 1e-9);
   assert.equal(hit({ x: 2, y: 1, z: 2 }, { x: 3, y: 1, z: 2 }), null);
   assert.equal(hit({ x: 20, y: 1, z: 2 }, { x: 30, y: 1, z: 2 }), null);
+});
+
+test('drawn corners become typed walls and back, either way round', () => {
+  const { pts } = shapeCorners(L_WALLS);
+  assert.deepEqual(cornersToWalls(pts), L_WALLS);
+  const cw = [pts[0], ...pts.slice(1).reverse()];
+  assert.deepEqual(shapeCorners(cornersToWalls(cw)).pts, pts);
+});
+test('a drawn room keeps the direction of its first wall', () => {
+  const tilted = [
+    [0, 0],
+    [3, 4],
+    [-1, 7],
+  ];
+  const w = cornersToWalls(tilted);
+  assert.equal(w[0].dir, 53.1);
+  const { pts } = shapeCorners(w);
+  /* same triangle, shifted so its least x and z are 0 */
+  assert.deepEqual(
+    pts.map(([x, z]) => [Math.round((x - 1) * 100) / 100 + 0, Math.round(z * 100) / 100 + 0]),
+    [
+      [0, 0],
+      [3, 4],
+      [-1, 7],
+    ],
+  );
 });

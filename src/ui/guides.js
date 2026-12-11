@@ -16,6 +16,7 @@ import { typing } from './loop.js';
 import { measTool, setMeasTool } from './measure.js';
 import { btn, changed, chk, fld, num, panel, render, sec, sel, setTab } from './panel.js';
 import { crowdTool, setCrowdTool } from './panels/crowds.js';
+import { drawTool, setDrawTool } from './roomdraw.js';
 /* runs where this section ran before, in start-up order (called from main.js) */
 export function initGuides() {
   labelsEl.addEventListener('pointerdown', (e) => {
@@ -298,6 +299,7 @@ export function setGuideTool(on) {
   guideTool = on;
   if (on && crowdTool) setCrowdTool(null);
   if (on && measTool) setMeasTool(false);
+  if (on && drawTool) setDrawTool(false);
   $('#guideBtn').setAttribute('aria-pressed', on ? 'true' : 'false');
   $('#guideHelp').hidden = !on;
   renderer.domElement.style.cursor = on ? 'crosshair' : '';

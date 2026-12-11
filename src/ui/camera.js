@@ -14,6 +14,7 @@ import { guideDown, guideMove, guideTool, guideUp, setGuideTool, snapToGuides } 
 import { handleDrag } from './handles.js';
 import { dirty } from './loop.js';
 import { measDown, measMove, measTool, measUp } from './measure.js';
+import { drawDown, drawMove, drawTool, drawUp } from './roomdraw.js';
 import { applyAutoMount } from './mounting.js';
 import { changed, render, select } from './panel.js';
 import { crowdDown, crowdMove, crowdTool, crowdUp } from './panels/crowds.js';
@@ -29,6 +30,10 @@ export function initCamera() {
     }
     if (measTool) {
       measDown(e);
+      return;
+    }
+    if (drawTool) {
+      drawDown(e);
       return;
     }
     if (crowdTool) {
@@ -61,6 +66,8 @@ export function initCamera() {
   renderer.domElement.addEventListener('pointermove', guideMove);
   renderer.domElement.addEventListener('pointermove', measMove);
   renderer.domElement.addEventListener('pointerup', measUp);
+  renderer.domElement.addEventListener('pointermove', drawMove);
+  renderer.domElement.addEventListener('pointerup', drawUp);
   renderer.domElement.addEventListener('pointermove', crowdMove);
   renderer.domElement.addEventListener('pointerup', crowdUp);
   renderer.domElement.addEventListener('pointermove', (e) => {

@@ -21,6 +21,7 @@ import { afterLoad, initHeader, restoreModel, setView, syncHeader } from './ui/h
 import { initHelp } from './ui/help.js';
 import { dirty, initLoop, loop } from './ui/loop.js';
 import { initMeasure } from './ui/measure.js';
+import { initRoomDraw } from './ui/roomdraw.js';
 import { initPanel, render, setTab } from './ui/panel.js';
 import { initCrowds } from './ui/panels/crowds.js';
 import { initOptionsPanel, saveOption } from './ui/panels/options.js';
@@ -42,6 +43,7 @@ initHandles(); // the aim dot over the 3D view
 initDimensions();
 initGuides();
 initMeasure();
+initRoomDraw();
 initLoop(); // keyboard walking
 initZip();
 initCollada(); // Export to SketchUp button

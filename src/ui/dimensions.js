@@ -11,6 +11,7 @@ import { S } from '../state/live.js';
 import { camMode } from './camera.js';
 import { $, el, esc, toast } from './dom.js';
 import { measSegs } from './measure.js';
+import { drawSegs } from './roomdraw.js';
 import { applyAutoMount, projCenter } from './mounting.js';
 import { changed, render } from './panel.js';
 import { crowdSegs } from './panels/crowds.js';
@@ -368,6 +369,7 @@ export function updateDistances() {
     if (d.leg) seg(d.leg[0], d.leg[1], TC['--edge']);
   });
   measSegs(seg);
+  drawSegs(seg);
   crowdSegs(seg);
   distLines.geometry.dispose();
   const g = new THREE.BufferGeometry();

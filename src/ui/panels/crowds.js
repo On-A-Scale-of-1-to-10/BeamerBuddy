@@ -14,6 +14,7 @@ import { $, VIEW_HINT, el, esc, toast } from '../dom.js';
 import { guideTool, setGuideTool, wallNames } from '../guides.js';
 import { typing } from '../loop.js';
 import { measTool, setMeasTool } from '../measure.js';
+import { drawTool, setDrawTool } from '../roomdraw.js';
 import { btn, changed, fld, num, panel, render, sec, sel, select, setTab } from '../panel.js';
 import { addBand, newRiser, stageAnchor, stagePt, typeOptions } from './people.js';
 /* runs where this section ran before, in start-up order (called from main.js) */
@@ -202,6 +203,7 @@ export function setCrowdTool(kind) {
   if (kind) {
     if (measTool) setMeasTool(false);
     if (guideTool) setGuideTool(false);
+    if (drawTool) setDrawTool(false);
   }
   renderer.domElement.style.cursor = kind ? 'crosshair' : '';
   $('#hint').textContent = kind ? CROWD_HINT(kind) : VIEW_HINT;

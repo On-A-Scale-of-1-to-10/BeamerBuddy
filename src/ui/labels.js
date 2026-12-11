@@ -7,6 +7,7 @@ import { distLast } from './dimensions.js';
 import { el, esc } from './dom.js';
 import { guideLabels } from './guides.js';
 import { measLabels } from './measure.js';
+import { drawLabels } from './roomdraw.js';
 import { crowdLabels } from './panels/crowds.js';
 /* ---------- labels ---------- */
 export function updateLabels() {
@@ -17,6 +18,7 @@ export function updateLabels() {
   );
   guideLabels(items);
   measLabels(items);
+  drawLabels(items);
   crowdLabels(items);
   distLast.forEach((d, i) =>
     items.push({

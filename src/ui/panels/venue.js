@@ -9,13 +9,14 @@ import { AMBIENT, newPerson } from '../../state/plan.js';
 import { S } from '../../state/live.js';
 import { el, toast } from '../dom.js';
 import { renderGuides } from '../guides.js';
+import { drawTool, setDrawTool } from '../roomdraw.js';
 import { drawLegend } from '../legend.js';
 import { btn, changed, chk, fld, num, panel, render, sec, sel } from '../panel.js';
 import { curProj } from './catalog.js';
 import { fitProj, targetScreen } from './projectors.js';
 /* ---------- Venue ---------- */
 /* a drawn room's width and length follow its walls, so everything sized from the room (wizard, summary) agrees */
-function syncRoom() {
+export function syncRoom() {
   const r = roomShape();
   if (r && r.pts) Object.assign(S.room, bounds(r.pts));
 }
@@ -267,7 +268,12 @@ export function renderVenue() {
     renderTheatre();
   } else if (S.mode === 'indoor') {
     const s = sec('Room');
-    s.append(roomShapeSeg());
+    const draw = btn(drawTool ? 'Stop drawing' : 'Draw the room on the plan', () => setDrawTool(!drawTool));
+    draw.id = 'drawRoomBtn';
+    draw.setAttribute('aria-pressed', drawTool ? 'true' : 'false');
+    draw.title =
+      'Switches to Top view: click each corner of the room in turn, then the first corner again to close it.';
+    s.append(roomShapeSeg(), draw);
     if (Array.isArray(S.room.shape)) {
       const g = el('div', 'grid3');
       g.append(fld('Height', num(S.room, 'H', { min: 2, max: 60, on: 'surf' })));

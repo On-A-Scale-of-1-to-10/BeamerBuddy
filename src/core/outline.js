@@ -1,6 +1,7 @@
 // A room drawn from typed walls: lengths and the corner angle between each wall and the one before, as you'd measure
 // them in the room (90° an ordinary corner, 270° an inside corner of an L, 135° a cut corner). The first wall runs
-// along +X from the origin; the last wall is added to close the shape. Plan points are [x, z] in metres.
+// along +X from the origin (or at dir degrees from +X, for a drawn room); the last wall is added to close the shape.
+// Plan points are [x, z] in metres.
 // Plain numbers in and out.
 
 const D2R = Math.PI / 180;
@@ -11,7 +12,7 @@ export function shapeCorners(walls) {
   if (!Array.isArray(walls) || walls.length < 2) return { pts: null, err: 'Add at least two walls.' };
   let x = 0,
     z = 0,
-    h = 0;
+    h = +walls[0].dir || 0;
   const pts = [[0, 0]];
   walls.forEach((w, i) => {
     if (i) h += 180 - (+w.ang || 0);
@@ -150,4 +151,24 @@ export function shapeHit(pts, clr) {
     }
     return t;
   };
+}
+/* the typed walls for drawn corners [[x, z], ...] (as shapeCorners reads them): each wall's length and the corner
+   angle before it, going round so that ordinary corners read 90°; the first wall keeps its direction (dir) and the
+   last, closing wall is left out */
+export function cornersToWalls(pts) {
+  const P = area(pts) < 0 ? [pts[0], ...pts.slice(1).reverse()] : pts;
+  const head = (i) => {
+    const [a, b] = [P[i], P[(i + 1) % P.length]];
+    return Math.atan2(b[1] - a[1], b[0] - a[0]) / D2R;
+  };
+  return P.slice(0, -1).map((a, i) => {
+    const b = P[i + 1],
+      len = Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) * 1e6) / 1e6;
+    if (!i) {
+      const dir = Math.round(head(0) * 10) / 10 + 0;
+      return dir ? { len, dir } : { len };
+    }
+    const turn = ((((head(i) - head(i - 1)) % 360) + 540) % 360) - 180;
+    return { len, ang: Math.round((180 - turn) * 10) / 10 + 0 };
+  });
 }

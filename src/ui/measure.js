@@ -15,6 +15,7 @@ import { typing } from './loop.js';
 import { projCenter } from './mounting.js';
 import { render } from './panel.js';
 import { crowdTool, setCrowdTool } from './panels/crowds.js';
+import { drawTool, setDrawTool } from './roomdraw.js';
 /* runs where this section ran before, in start-up order (called from main.js) */
 export function initMeasure() {
   labelsEl.addEventListener('pointerdown', (e) => {
@@ -228,6 +229,7 @@ export function setMeasTool(on) {
   measHover = null;
   $('#measBtn').setAttribute('aria-pressed', on ? 'true' : 'false');
   if (on && guideTool) setGuideTool(false);
+  if (on && drawTool) setDrawTool(false);
   renderer.domElement.style.cursor = on ? 'crosshair' : '';
   $('#hint').textContent = on ? MEAS_HINT : VIEW_HINT;
 }
