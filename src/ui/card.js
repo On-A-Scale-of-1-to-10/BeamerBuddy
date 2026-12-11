@@ -5,7 +5,7 @@ import { aspectVal, bendOf, lensPos, screenWorld } from '../scene/geometry.js';
 import { renderer, view } from '../scene/three.js';
 import { S, camera, tab } from '../state/live.js';
 import { camMode, povId } from './camera.js';
-import { aimDotXY, arrowXY, handleDrag } from './handles.js';
+import { aimDotXY, arrowsXY, handleDrag } from './handles.js';
 import { zoomSlider } from './panels/projectors.js';
 import { $, el } from './dom.js';
 import { helpFor } from './help.js';
@@ -261,7 +261,7 @@ export function placeCard() {
   /* Lens view: the camera sits at the lens, so the card has no spot beside it on screen */
   const lens = camMode === 'pov';
   const b = lens ? null : cardBox(t, vw, vh);
-  const handles = lens ? [] : [aimDotXY(), arrowXY()];
+  const handles = lens ? [] : [aimDotXY(), ...arrowsXY()];
   /* floating, never taller than the view below its toolbar and HUD (it scrolls if it must), so there is always a spot
      clear of them */
   const cap = Math.round(Math.max(DOCK_MIN_H, vh - dockInset(vh, chrome, true) - 8)) + 'px';

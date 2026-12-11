@@ -601,6 +601,10 @@ main {
 .hhandle[hidden] {
   display: none;
 }
+/* the X and Z arrows: the same glyph, turned in place (handles.js) to lie along its axis on screen */
+.hhandle.axis {
+  cursor: move;
+}
 .hglyph {
   position: absolute;
   inset: 2px 6px;
@@ -9992,6 +9996,12 @@ textarea.notes {
     if (t < 0) return null;
     return o.y + t * dir.y;
   }
+  function alongAxis(o, dir, p, a) {
+    const A = dir.x * dir.x + dir.y * dir.y + dir.z * dir.z, B = dir.x * a.x + dir.y * a.y + dir.z * a.z, wx = o.x - p.x, wy = o.y - p.y, wz = o.z - p.z, D = dir.x * wx + dir.y * wy + dir.z * wz, E = a.x * wx + a.y * wy + a.z * wz, den = A - B * B;
+    if (!A || den < A * Math.sin(D2R2) ** 2) return null;
+    if ((B * E - D) / den < 0) return null;
+    return (A * E - B * D) / den;
+  }
 
   // src/core/suggest.js
   var SUG_TOL = 0.01;
@@ -14541,16 +14551,19 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
   var DOT_R = 14;
   var LABEL = "Aim: drag where the picture's centre should land (or use Turn and Tilt in the card)";
   var FAR = "Can't aim that far with this lens shift";
-  var HLABEL = "Height: drag up or down (or use Height in the card)";
-  var ARROW_UP = 0.6;
+  var ARROWS = {
+    height: { label: "Height: drag up or down (or use Height in the card)", dir: { x: 0, y: 1, z: 0 } },
+    x: { label: "Move along X (side to side): drag (or type X in the Projectors panel)", dir: { x: 1, y: 0, z: 0 } },
+    z: { label: "Move along Z (front to back): drag (or type Z in the Projectors panel)", dir: { x: 0, y: 0, z: 1 } }
+  };
+  var ARROW_OUT = 0.6;
   var CEIL_GAP = 0.1;
+  var MIN_PX = 40;
   var handleDrag = null;
   var dot;
-  var arrow;
-  var tag;
   var xy = null;
-  var axy = null;
   var cache = {};
+  var arrows = {};
   var missAt = /* @__PURE__ */ new Map();
   function initHandles() {
     const layer = $("#handles");
@@ -14562,19 +14575,23 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     dot.title = LABEL;
     layer.append(dot);
     wire(dot, grab, move);
-    arrow = el("button", "hhandle");
-    arrow.type = "button";
-    arrow.tabIndex = -1;
-    arrow.hidden = true;
-    arrow.setAttribute("aria-label", HLABEL);
-    arrow.title = HLABEL;
-    arrow.append(el("span", "hglyph"));
-    tag = el("span", "hlabel");
-    tag.setAttribute("aria-hidden", "true");
-    tag.hidden = true;
-    arrow.append(tag);
-    layer.append(arrow);
-    wire(arrow, grabHeight, moveHeight);
+    for (const k in ARROWS) {
+      const b = el("button", k === "height" ? "hhandle" : "hhandle axis");
+      b.type = "button";
+      b.tabIndex = -1;
+      b.hidden = true;
+      b.setAttribute("aria-label", ARROWS[k].label);
+      b.title = ARROWS[k].label;
+      b.append(el("span", "hglyph"));
+      const tag = el("span", "hlabel");
+      tag.setAttribute("aria-hidden", "true");
+      tag.hidden = true;
+      b.append(tag);
+      layer.append(b);
+      arrows[k] = { btn: b, tag, xy: null };
+      if (k === "height") wire(b, grabHeight, moveHeight);
+      else wire(b, (e) => grabAxis(k, e), moveAxis);
+    }
     window.addEventListener(
       "keydown",
       (e) => {
@@ -14599,7 +14616,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     e.preventDefault();
     e.stopPropagation();
     btn2.setPointerCapture(e.pointerId);
-    handleDrag = { id: e.pointerId, ...state };
+    handleDrag = { id: e.pointerId, btn: btn2, ...state };
     controls.enabled = false;
     btn2.classList.add("on");
   }
@@ -14624,13 +14641,13 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
   function aimDotXY() {
     return xy;
   }
-  function arrowXY() {
-    return axy;
+  function arrowsXY() {
+    return Object.values(arrows).map((a) => a.xy).filter(Boolean);
   }
   function placeHandles() {
     if (!dot) return;
     const p = shown();
-    placeArrow(p);
+    placeArrows(p);
     const c = p && centre(p);
     let at = null;
     if (c) {
@@ -14654,26 +14671,41 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       dot._y = at.y;
     }
   }
-  function placeArrow(p) {
-    let at = null;
-    if (p && camMode === "orbit") {
-      const v = lensPos(p).setY(lensPos(p).y + ARROW_UP).project(camera);
-      if (v.z > -1 && v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1) {
-        const r = view.getBoundingClientRect();
-        at = { x: Math.round((v.x + 1) / 2 * r.width), y: Math.round((1 - v.y) / 2 * r.height) };
+  function toView(v) {
+    v.project(camera);
+    if (!(v.z > -1 && v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1)) return null;
+    const r = view.getBoundingClientRect();
+    return { x: Math.round((v.x + 1) / 2 * r.width), y: Math.round((1 - v.y) / 2 * r.height) };
+  }
+  function placeArrows(p) {
+    const L = p && lensPos(p), at0 = L && toView(L.clone());
+    for (const k in arrows) {
+      const a = arrows[k], d = ARROWS[k].dir;
+      const at = p && (k !== "height" || camMode === "orbit") ? toView(L.clone().addScaledVector(d, ARROW_OUT)) : null;
+      const dx = at && at0 ? at.x - at0.x : 0, dy = at && at0 ? at.y - at0.y : 0, dl2 = Math.hypot(dx, dy);
+      if (dl2 > 0 && dl2 < MIN_PX) {
+        at.x = Math.round(at0.x + dx / dl2 * MIN_PX);
+        at.y = Math.round(at0.y + dy / dl2 * MIN_PX);
       }
-    }
-    if (!at && handleDrag && handleDrag.kind === "height") return;
-    axy = at && { ...at, r: DOT_R };
-    if (arrow.hidden !== !at) arrow.hidden = !at;
-    if (!at) return;
-    if (arrow._x !== at.x) {
-      arrow.style.left = at.x + "px";
-      arrow._x = at.x;
-    }
-    if (arrow._y !== at.y) {
-      arrow.style.top = at.y + "px";
-      arrow._y = at.y;
+      if (!at && handleDrag && handleDrag.kind === k) continue;
+      a.xy = at && { ...at, r: DOT_R };
+      const b = a.btn;
+      if (b.hidden !== !at) b.hidden = !at;
+      if (!at) continue;
+      if (b._x !== at.x) {
+        b.style.left = at.x + "px";
+        b._x = at.x;
+      }
+      if (b._y !== at.y) {
+        b.style.top = at.y + "px";
+        b._y = at.y;
+      }
+      if (k === "height" || !at0) continue;
+      const deg = Math.round(Math.atan2(at.y - at0.y, at.x - at0.x) * 180 / Math.PI + 90);
+      if (b._deg !== deg) {
+        b.firstChild.style.transform = `rotate(${deg}deg)`;
+        b._deg = deg;
+      }
     }
   }
   function grab(e) {
@@ -14703,7 +14735,8 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     if (!p || camMode !== "orbit") return;
     setMouse(e);
     const y0 = readHeight(p);
-    hold(arrow, e, { kind: "height", p, h: p.h, grab: y0 == null ? 0 : lensPos(p).y - y0, moved: false });
+    const { btn: btn2, tag } = arrows.height;
+    hold(btn2, e, { kind: "height", p, h: p.h, grab: y0 == null ? 0 : lensPos(p).y - y0, moved: false });
     tag.textContent = fmtLen(p.h);
     tag.hidden = false;
   }
@@ -14715,9 +14748,40 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     if (y == null) return;
     const base = baseAt(h.p.x, h.p.z, h.p.lvl), top = ceilAt(), hi = Number.isFinite(top) ? Math.max(0, top - base - CEIL_GAP) : Infinity;
     const nh = Math.round(Math.min(Math.max(y + h.grab - base, 0), hi) * 1e3) / 1e3;
-    tag.textContent = fmtLen(nh);
+    arrows.height.tag.textContent = fmtLen(nh);
     if (nh === h.p.h) return;
     h.p.h = nh;
+    h.moved = true;
+    setDraft(true);
+    dirty.objs = true;
+    dirty.compute = true;
+  }
+  function readAxis(L, k) {
+    return alongAxis(ray.ray.origin, ray.ray.direction, L, ARROWS[k].dir);
+  }
+  function grabAxis(k, e) {
+    if (e.button !== 0 || !e.isPrimary || handleDrag) return;
+    const p = shown();
+    if (!p) return;
+    setMouse(e);
+    const L = lensPos(p).clone(), t0 = readAxis(L, k);
+    const { btn: btn2, tag } = arrows[k];
+    hold(btn2, e, { kind: k, p, x: p.x, z: p.z, L, t0: t0 ?? 0, walls: !p.pastWalls && !startsInside(p, "proj") });
+    tag.textContent = `${k.toUpperCase()} ${fmtLen(p[k])}`;
+    tag.hidden = false;
+  }
+  function moveAxis(e) {
+    const h = handleDrag;
+    if (!h || h.kind !== "x" && h.kind !== "z" || e.pointerId !== h.id) return;
+    setMouse(e);
+    const t = readAxis(h.L, h.kind);
+    if (t == null) return;
+    const { W, L } = siteDims(), pad = S.mode === "outdoor" ? 50 : S.mode === "model" ? 20 : 0;
+    const v = h[h.kind] + t - h.t0, nx = h.kind === "x" ? clamp(v, -pad, W + pad) : h.p.x, nz = h.kind === "z" ? clamp(v, -pad, L + pad) : h.p.z;
+    const bx = h.p.x, bz = h.p.z;
+    slideTo(h.p, "proj", h.walls, nx, nz);
+    arrows[h.kind].tag.textContent = `${h.kind.toUpperCase()} ${fmtLen(h.p[h.kind])}`;
+    if (h.p.x === bx && h.p.z === bz) return;
     h.moved = true;
     setDraft(true);
     dirty.objs = true;
@@ -14774,16 +14838,20 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     const h = handleDrag;
     if (!h) return;
     handleDrag = null;
-    const btn2 = h.kind === "height" ? arrow : dot;
+    const btn2 = h.btn;
     if (btn2.hasPointerCapture(h.id)) btn2.releasePointerCapture(h.id);
     btn2.classList.remove("on");
     controls.enabled = camMode === "orbit" || camMode === "top";
     setDraft(false);
-    if (h.kind === "height") {
-      tag.hidden = true;
+    if (h.kind !== "aim") {
+      arrows[h.kind].tag.hidden = true;
       const p2 = h.p;
       if (cancel || !h.moved) {
-        p2.h = h.h;
+        if (h.kind === "height") p2.h = h.h;
+        else {
+          p2.x = h.x;
+          p2.z = h.z;
+        }
         dirty.objs = true;
         dirty.compute = true;
         return;
@@ -15219,23 +15287,23 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     render();
     toast(`Deleted ${g.name}`);
   }
-  function renameGuide(tag2, g) {
-    const nm = tag2.querySelector(".gname");
-    if (!nm || tag2._edit) return;
-    tag2._edit = true;
+  function renameGuide(tag, g) {
+    const nm = tag.querySelector(".gname");
+    if (!nm || tag._edit) return;
+    tag._edit = true;
     const inp = el("input", "edin");
     inp.type = "text";
     inp.value = g.name;
     inp.size = Math.max(8, g.name.length + 2);
     inp.setAttribute("aria-label", "Guide name");
     nm.replaceWith(inp);
-    tag2._bw = 0;
+    tag._bw = 0;
     inp.focus();
     inp.select();
     const done = (ok) => {
-      if (!tag2._edit) return;
-      tag2._edit = false;
-      tag2._h = "";
+      if (!tag._edit) return;
+      tag._edit = false;
+      tag._h = "";
       const v = inp.value.trim();
       if (ok && v && v !== g.name) {
         g.name = v;
@@ -15845,8 +15913,8 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       if (!b) return;
       e.stopPropagation();
       e.preventDefault();
-      const tag2 = b.closest(".tag"), dim = distLast[+tag2.dataset.id.split(":").pop()];
-      if (dim && dim.e) editDim(tag2, b, dim, b.dataset.p);
+      const tag = b.closest(".tag"), dim = distLast[+tag.dataset.id.split(":").pop()];
+      if (dim && dim.e) editDim(tag, b, dim, b.dataset.p);
     });
     distLines = new THREE.LineSegments(
       new THREE.BufferGeometry(),
@@ -16068,9 +16136,9 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     changed(kind === "scr" || kind === "rsr" ? "surf" : "obj");
     render();
   }
-  function editDim(tag2, b, dim, part) {
-    if (tag2._edit) return;
-    tag2._edit = true;
+  function editDim(tag, b, dim, part) {
+    if (tag._edit) return;
+    tag._edit = true;
     const cur = part === "lat" ? Math.abs(dim.e.lat) : part === "perp" ? Math.abs(dim.e.d) : dim.m;
     const inp = el("input", "edin");
     inp.type = "text";
@@ -16078,13 +16146,13 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     inp.size = Math.max(4, inp.value.length + 1);
     inp.setAttribute("aria-label", "Distance in " + S.units);
     b.replaceWith(inp);
-    tag2._bw = 0;
+    tag._bw = 0;
     inp.focus();
     inp.select();
     const done = (ok) => {
-      if (!tag2._edit) return;
-      tag2._edit = false;
-      tag2._h = "";
+      if (!tag._edit) return;
+      tag._edit = false;
+      tag._h = "";
       if (!ok) return;
       const v = parseLen(inp.value);
       if (v == null || v < 0) {
@@ -16476,8 +16544,10 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
   var drag = null;
   var emptyDown = null;
   function moveTo(x, z) {
-    const o = drag.obj, k = drag.pk.kind;
-    const hit = drag.walls && venueHit(k === "proj" ? PROJ_CLR : SCR_CLR);
+    slideTo(drag.obj, drag.pk.kind, drag.walls, x, z);
+  }
+  function slideTo(o, k, walls, x, z) {
+    const hit = walls && venueHit(k === "proj" ? PROJ_CLR : SCR_CLR);
     if (hit) {
       const { y, pts } = dragPoints(o, k);
       const r = sweep({ x: o.x, y, z: o.z }, { x, y, z }, hit, pts);
@@ -16709,7 +16779,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     if (stale) measure();
     const lens = camMode === "pov";
     const b = lens ? null : cardBox(t, vw, vh);
-    const handles = lens ? [] : [aimDotXY(), arrowXY()];
+    const handles = lens ? [] : [aimDotXY(), ...arrowsXY()];
     const cap = Math.round(Math.max(DOCK_MIN_H, vh - dockInset(vh, chrome, true) - 8)) + "px";
     let dock = vw < DOCK_W, p = null;
     if (!dock) {

@@ -1,15 +1,17 @@
 // Handles over the 3D view. The aim dot sits where the selected projector's picture centre lands; drag it and the
-// projector turns and tilts so the centre follows the pointer (in Top view it only turns). The projector itself never
-// moves. Escape mid-drag puts it back as it was. Everything the dot does can also be typed in the card's Turn and Tilt
-// fields, so the handles are left out of the tab order.
-import { aimAngles, heightOnVertical, turnAngle } from '../core/aim.js';
+// projector turns and tilts so the centre follows the pointer (in Top view it only turns). Arrows beside the lens move
+// the projector along one axis each: up and down (Orbit view only), and along X and Z (stopping at walls, as the body
+// drag does). Escape mid-drag puts it back as it was. Everything the handles do can also be typed in the card or the
+// panel, so they are left out of the tab order.
+import { aimAngles, alongAxis, heightOnVertical, turnAngle } from '../core/aim.js';
+import { clamp } from '../core/units.js';
 import { castRay, rayBegin, rayEnd } from '../scene/beams.js';
 import { PJ, prep } from '../scene/compute.js';
-import { ceilAt } from '../scene/collide.js';
-import { baseAt, lensPos } from '../scene/geometry.js';
+import { ceilAt, startsInside } from '../scene/collide.js';
+import { baseAt, lensPos, siteDims } from '../scene/geometry.js';
 import { controls, view } from '../scene/three.js';
 import { S, camera, setDraft, surfaces } from '../state/live.js';
-import { camMode, ray, setMouse } from './camera.js';
+import { camMode, ray, setMouse, slideTo } from './camera.js';
 import { fmtLen } from '../state/bound.js';
 import { $, el, toast } from './dom.js';
 import { guideTool } from './guides.js';
@@ -25,19 +27,26 @@ const MISS = 10;
 const DOT_R = 14;
 const LABEL = "Aim: drag where the picture's centre should land (or use Turn and Tilt in the card)";
 const FAR = "Can't aim that far with this lens shift";
-const HLABEL = 'Height: drag up or down (or use Height in the card)';
-/* metres above the lens to put the height arrow, and the least gap left under the ceiling */
-const ARROW_UP = 0.6,
+/* each arrow: its label, and the world direction from the lens it sits out along (and, for X and Z, moves along) */
+const ARROWS = {
+  height: { label: 'Height: drag up or down (or use Height in the card)', dir: { x: 0, y: 1, z: 0 } },
+  x: { label: 'Move along X (side to side): drag (or type X in the Projectors panel)', dir: { x: 1, y: 0, z: 0 } },
+  z: { label: 'Move along Z (front to back): drag (or type Z in the Projectors panel)', dir: { x: 0, y: 0, z: 1 } },
+};
+/* metres from the lens to put each arrow, and the least gap left under the ceiling */
+const ARROW_OUT = 0.6,
   CEIL_GAP = 0.1;
-/* the held handle: { kind: 'aim' | 'height', p, id, ... }, or null. The aim dot also keeps yaw, pitch, target, hint, pt,
-   key, far, moved; the height arrow keeps h, grab, moved */
+/* the least on-screen distance, in pixels, from the lens to each arrow */
+const MIN_PX = 40;
+/* the held handle: { kind: 'aim' | 'height' | 'x' | 'z', p, id, btn, ... }, or null. The aim dot also keeps yaw, pitch,
+   target, hint, pt, key, far, moved; the height arrow keeps h, grab, moved; the X and Z arrows keep x, z, L, t0, walls,
+   moved */
 export let handleDrag = null;
 let dot,
-  arrow,
-  tag,
   xy = null,
-  axy = null,
   cache = {};
+/* per arrow kind: { btn, tag, xy } */
+const arrows = {};
 /* per projector id, how far along the beam a ring dropped in the sky was, so it stays where it was let go (view only,
    never saved) */
 const missAt = new Map();
@@ -52,19 +61,23 @@ export function initHandles() {
   dot.title = LABEL;
   layer.append(dot);
   wire(dot, grab, move);
-  arrow = el('button', 'hhandle');
-  arrow.type = 'button';
-  arrow.tabIndex = -1;
-  arrow.hidden = true;
-  arrow.setAttribute('aria-label', HLABEL);
-  arrow.title = HLABEL;
-  arrow.append(el('span', 'hglyph'));
-  tag = el('span', 'hlabel');
-  tag.setAttribute('aria-hidden', 'true');
-  tag.hidden = true;
-  arrow.append(tag);
-  layer.append(arrow);
-  wire(arrow, grabHeight, moveHeight);
+  for (const k in ARROWS) {
+    const b = el('button', k === 'height' ? 'hhandle' : 'hhandle axis');
+    b.type = 'button';
+    b.tabIndex = -1;
+    b.hidden = true;
+    b.setAttribute('aria-label', ARROWS[k].label);
+    b.title = ARROWS[k].label;
+    b.append(el('span', 'hglyph'));
+    const tag = el('span', 'hlabel');
+    tag.setAttribute('aria-hidden', 'true');
+    tag.hidden = true;
+    b.append(tag);
+    layer.append(b);
+    arrows[k] = { btn: b, tag, xy: null };
+    if (k === 'height') wire(b, grabHeight, moveHeight);
+    else wire(b, (e) => grabAxis(k, e), moveAxis);
+  }
   /* capture: Escape mid-drag is ours alone, before the card or a tool can take it */
   window.addEventListener(
     'keydown',
@@ -94,7 +107,7 @@ function hold(btn, e, state) {
   e.preventDefault();
   e.stopPropagation();
   btn.setPointerCapture(e.pointerId);
-  handleDrag = { id: e.pointerId, ...state };
+  handleDrag = { id: e.pointerId, btn, ...state };
   controls.enabled = false;
   btn.classList.add('on');
 }
@@ -122,15 +135,17 @@ function centre(p) {
 export function aimDotXY() {
   return xy;
 }
-/* the height arrow's centre in view pixels, { x, y, r }, or null when it is hidden */
-export function arrowXY() {
-  return axy;
+/* the shown arrows' centres in view pixels, [{ x, y, r }] */
+export function arrowsXY() {
+  return Object.values(arrows)
+    .map((a) => a.xy)
+    .filter(Boolean);
 }
 /* each frame: put the dot on the picture centre, in whole pixels, writing the style only when it changes */
 export function placeHandles() {
   if (!dot) return;
   const p = shown();
-  placeArrow(p);
+  placeArrows(p);
   const c = p && centre(p);
   let at = null;
   if (c) {
@@ -155,30 +170,51 @@ export function placeHandles() {
     dot._y = at.y;
   }
 }
-/* the height arrow sits 0.6 m above the lens, in Orbit view only (in Top view up and down point at the camera) */
-function placeArrow(p) {
-  let at = null;
-  if (p && camMode === 'orbit') {
-    const v = lensPos(p)
-      .setY(lensPos(p).y + ARROW_UP)
-      .project(camera);
-    if (v.z > -1 && v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1) {
-      const r = view.getBoundingClientRect();
-      at = { x: Math.round(((v.x + 1) / 2) * r.width), y: Math.round(((1 - v.y) / 2) * r.height) };
+/* view pixels of a world point, or null when it is off the view */
+function toView(v) {
+  v.project(camera);
+  if (!(v.z > -1 && v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1)) return null;
+  const r = view.getBoundingClientRect();
+  return { x: Math.round(((v.x + 1) / 2) * r.width), y: Math.round(((1 - v.y) / 2) * r.height) };
+}
+/* each arrow sits 0.6 m out from the lens along its own axis. Height shows in Orbit view only (in Top view up and down
+   point at the camera); X and Z show in Orbit and Top, their glyph turned to the axis as it looks on screen */
+function placeArrows(p) {
+  const L = p && lensPos(p),
+    at0 = L && toView(L.clone());
+  for (const k in arrows) {
+    const a = arrows[k],
+      d = ARROWS[k].dir;
+    const at = p && (k !== 'height' || camMode === 'orbit') ? toView(L.clone().addScaledVector(d, ARROW_OUT)) : null;
+    /* zoomed out, 0.6 m is a few pixels: keep each arrow at least MIN_PX from the lens so their targets never overlap */
+    const dx = at && at0 ? at.x - at0.x : 0,
+      dy = at && at0 ? at.y - at0.y : 0,
+      dl = Math.hypot(dx, dy);
+    if (dl > 0 && dl < MIN_PX) {
+      at.x = Math.round(at0.x + (dx / dl) * MIN_PX);
+      at.y = Math.round(at0.y + (dy / dl) * MIN_PX);
     }
-  }
-  /* a held arrow stays put while it is off the view, so the drag is never dropped */
-  if (!at && handleDrag && handleDrag.kind === 'height') return;
-  axy = at && { ...at, r: DOT_R };
-  if (arrow.hidden !== !at) arrow.hidden = !at;
-  if (!at) return;
-  if (arrow._x !== at.x) {
-    arrow.style.left = at.x + 'px';
-    arrow._x = at.x;
-  }
-  if (arrow._y !== at.y) {
-    arrow.style.top = at.y + 'px';
-    arrow._y = at.y;
+    /* a held arrow stays put while it is off the view, so the drag is never dropped */
+    if (!at && handleDrag && handleDrag.kind === k) continue;
+    a.xy = at && { ...at, r: DOT_R };
+    const b = a.btn;
+    if (b.hidden !== !at) b.hidden = !at;
+    if (!at) continue;
+    if (b._x !== at.x) {
+      b.style.left = at.x + 'px';
+      b._x = at.x;
+    }
+    if (b._y !== at.y) {
+      b.style.top = at.y + 'px';
+      b._y = at.y;
+    }
+    if (k === 'height' || !at0) continue;
+    /* the glyph points up and down: turn it to lie along the axis as drawn */
+    const deg = Math.round((Math.atan2(at.y - at0.y, at.x - at0.x) * 180) / Math.PI + 90);
+    if (b._deg !== deg) {
+      b.firstChild.style.transform = `rotate(${deg}deg)`;
+      b._deg = deg;
+    }
   }
 }
 function grab(e) {
@@ -209,7 +245,8 @@ function grabHeight(e) {
   if (!p || camMode !== 'orbit') return;
   setMouse(e);
   const y0 = readHeight(p);
-  hold(arrow, e, { kind: 'height', p, h: p.h, grab: y0 == null ? 0 : lensPos(p).y - y0, moved: false });
+  const { btn, tag } = arrows.height;
+  hold(btn, e, { kind: 'height', p, h: p.h, grab: y0 == null ? 0 : lensPos(p).y - y0, moved: false });
   tag.textContent = fmtLen(p.h);
   tag.hidden = false;
 }
@@ -223,9 +260,47 @@ function moveHeight(e) {
     top = ceilAt(),
     hi = Number.isFinite(top) ? Math.max(0, top - base - CEIL_GAP) : Infinity;
   const nh = Math.round(Math.min(Math.max(y + h.grab - base, 0), hi) * 1000) / 1000;
-  tag.textContent = fmtLen(nh);
+  arrows.height.tag.textContent = fmtLen(nh);
   if (nh === h.p.h) return;
   h.p.h = nh;
+  h.moved = true;
+  setDraft(true);
+  dirty.objs = true;
+  dirty.compute = true;
+}
+/* where the pointer reads along the held X or Z arrow's axis (through the lens as it was when grabbed), or null */
+function readAxis(L, k) {
+  return alongAxis(ray.ray.origin, ray.ray.direction, L, ARROWS[k].dir);
+}
+function grabAxis(k, e) {
+  if (e.button !== 0 || !e.isPrimary || handleDrag) return;
+  const p = shown();
+  if (!p) return;
+  setMouse(e);
+  const L = lensPos(p).clone(),
+    t0 = readAxis(L, k);
+  const { btn, tag } = arrows[k];
+  hold(btn, e, { kind: k, p, x: p.x, z: p.z, L, t0: t0 ?? 0, walls: !p.pastWalls && !startsInside(p, 'proj') });
+  tag.textContent = `${k.toUpperCase()} ${fmtLen(p[k])}`;
+  tag.hidden = false;
+}
+function moveAxis(e) {
+  const h = handleDrag;
+  if (!h || (h.kind !== 'x' && h.kind !== 'z') || e.pointerId !== h.id) return;
+  setMouse(e);
+  const t = readAxis(h.L, h.kind);
+  if (t == null) return;
+  /* as the body drag: inside the room, a little past the site outdoors or in a model */
+  const { W, L } = siteDims(),
+    pad = S.mode === 'outdoor' ? 50 : S.mode === 'model' ? 20 : 0;
+  const v = h[h.kind] + t - h.t0,
+    nx = h.kind === 'x' ? clamp(v, -pad, W + pad) : h.p.x,
+    nz = h.kind === 'z' ? clamp(v, -pad, L + pad) : h.p.z;
+  const bx = h.p.x,
+    bz = h.p.z;
+  slideTo(h.p, 'proj', h.walls, nx, nz);
+  arrows[h.kind].tag.textContent = `${h.kind.toUpperCase()} ${fmtLen(h.p[h.kind])}`;
+  if (h.p.x === bx && h.p.z === bz) return;
   h.moved = true;
   setDraft(true);
   dirty.objs = true;
@@ -294,16 +369,20 @@ function release(cancel) {
   const h = handleDrag;
   if (!h) return;
   handleDrag = null;
-  const btn = h.kind === 'height' ? arrow : dot;
+  const btn = h.btn;
   if (btn.hasPointerCapture(h.id)) btn.releasePointerCapture(h.id);
   btn.classList.remove('on');
   controls.enabled = camMode === 'orbit' || camMode === 'top';
   setDraft(false);
-  if (h.kind === 'height') {
-    tag.hidden = true;
+  if (h.kind !== 'aim') {
+    arrows[h.kind].tag.hidden = true;
     const p = h.p;
     if (cancel || !h.moved) {
-      p.h = h.h;
+      if (h.kind === 'height') p.h = h.h;
+      else {
+        p.x = h.x;
+        p.z = h.z;
+      }
       dirty.objs = true;
       dirty.compute = true;
       return;

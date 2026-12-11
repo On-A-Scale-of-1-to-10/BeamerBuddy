@@ -69,3 +69,18 @@ export function heightOnVertical(o, dir, px, pz) {
   if (t < 0) return null;
   return o.y + t * dir.y;
 }
+/* how far along a level axis line (through p, unit direction a) the point nearest the pointer ray (origin o,
+   direction dir) lies, signed; null when the ray runs within 1° of the axis or the nearest point is behind the camera */
+export function alongAxis(o, dir, p, a) {
+  const A = dir.x * dir.x + dir.y * dir.y + dir.z * dir.z,
+    B = dir.x * a.x + dir.y * a.y + dir.z * a.z,
+    wx = o.x - p.x,
+    wy = o.y - p.y,
+    wz = o.z - p.z,
+    D = dir.x * wx + dir.y * wy + dir.z * wz,
+    E = a.x * wx + a.y * wy + a.z * wz,
+    den = A - B * B;
+  if (!A || den < A * Math.sin(D2R) ** 2) return null;
+  if ((B * E - D) / den < 0) return null;
+  return (A * E - B * D) / den;
+}

@@ -233,9 +233,12 @@ export let drag = null;
 let emptyDown = null;
 /* move the dragged object toward (x, z); a projector or screen stops at walls and slides along them */
 function moveTo(x, z) {
-  const o = drag.obj,
-    k = drag.pk.kind;
-  const hit = drag.walls && venueHit(k === 'proj' ? PROJ_CLR : SCR_CLR);
+  slideTo(drag.obj, drag.pk.kind, drag.walls, x, z);
+}
+/* move o (of kind k) toward (x, z), stopping at walls and sliding along them when walls is set; the handles' X and Z
+   arrows use it too */
+export function slideTo(o, k, walls, x, z) {
+  const hit = walls && venueHit(k === 'proj' ? PROJ_CLR : SCR_CLR);
   if (hit) {
     const { y, pts } = dragPoints(o, k);
     const r = sweep({ x: o.x, y, z: o.z }, { x, y, z }, hit, pts);

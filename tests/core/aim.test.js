@@ -2,7 +2,7 @@
 // (Euler 'YXZ', picture centre ray f + cx·r + cy·u), so the round trip is written out here with plain trig.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aimAngles, heightOnVertical, turnAngle } from '../../src/core/aim.js';
+import { aimAngles, alongAxis, heightOnVertical, turnAngle } from '../../src/core/aim.js';
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) <= 0.01, `${msg || ''} ${a} vs ${b}`);
 const O = { cx: 0, cy: 0, roll: 0, pitch: 0 };
@@ -83,3 +83,14 @@ test('turn only: a centre pointing straight down cannot be turned; the yaw is ke
   assert.deepEqual(turnAngle({ x: 1, y: 0, z: 0 }, { ...O, pitch: -90, yaw: 12 }), { yaw: 12, reached: false }));
 test('turn only: a target straight below the lens keeps the yaw', () =>
   assert.deepEqual(turnAngle({ x: 0, y: -3, z: 0 }, { ...O, pitch: -10, yaw: 12 }), { yaw: 12, reached: false }));
+
+/* the X and Z arrows read the pointer's spot along a level axis through the lens */
+const X = { x: 1, y: 0, z: 0 };
+test('axis: looking down at x = 3 reads 3 along X', () =>
+  near(alongAxis({ x: 3, y: 10, z: 0 }, { x: 0, y: -1, z: 0 }, { x: 0, y: 2, z: 0 }, X), 3));
+test('axis: a slanted ray reads where it passes the line', () =>
+  near(alongAxis({ x: -2, y: 5, z: 4 }, { x: 0, y: -3, z: -4 }, { x: 0, y: 2, z: 0 }, X), -2));
+test('axis: a ray along the axis is null', () =>
+  assert.equal(alongAxis({ x: -5, y: 2, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 2, z: 0 }, X), null));
+test('axis: the line behind the camera is null', () =>
+  assert.equal(alongAxis({ x: 3, y: 10, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 2, z: 0 }, X), null));
