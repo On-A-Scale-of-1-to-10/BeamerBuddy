@@ -1,5 +1,6 @@
 // Sampled surface grids built from the scene: every point where brightness is worked out.
 import { D2R, clamp } from '../core/units.js';
+import { clampToShape, clipToShape, edges, inShape } from '../core/outline.js';
 import {
   V,
   arcOf,
@@ -7,6 +8,7 @@ import {
   groundY,
   riserFaces,
   riserMatrix,
+  roomPts,
   screenMatrix,
   screenWorld,
   siteDims,
@@ -148,23 +150,72 @@ export function buildSurfaces() {
   }
   const rs = 0.22 / q;
   if (S.mode === 'indoor') {
-    const { L, W, H } = S.room;
+    const { H } = S.room,
+      { W, L } = siteDims(),
+      pts = roomPts();
     const R = S.room;
     const n = (a) => clamp(Math.round(a / rs), 8, 90);
-    const mk = (k, lab, a, b, fn, g) => surfaces.push(makeSurface(k, 'room', lab, n(a), n(b), fn, g, null, null, null));
-    if (R.floor) mk('floor', 'Floor', W, L, (u, v) => ({ p: V(u * W, 0, v * L), n: V(0, 1, 0) }), R.floorGain);
-    if (R.ceil) mk('ceil', 'Ceiling', W, L, (u, v) => ({ p: V(u * W, H, v * L), n: V(0, -1, 0) }), R.ceilGain);
-    if (R.walls) {
+    const mk = (k, lab, a, b, fn, g) => {
+      const sf = makeSurface(k, 'room', lab, n(a), n(b), fn, g, null, null, null);
+      surfaces.push(sf);
+      return sf;
+    };
+    /* floor and ceiling: a grid over the bounding rectangle, its points outside a drawn room pulled onto the nearest
+       wall, so the edge follows the walls exactly; those points are left out of the figures (out) */
+    const plane = (k, lab, y, ny, g) => {
+      const sf = mk(
+        k,
+        lab,
+        W,
+        L,
+        (u, v) => {
+          const [x, z] = pts ? clampToShape(pts, u * W, v * L) : [u * W, v * L];
+          return { p: V(x, y, z), n: V(0, ny, 0) };
+        },
+        g,
+      );
+      if (pts) {
+        sf.out = new Uint8Array(sf.N);
+        for (let j = 0; j < sf.nv; j++)
+          for (let i = 0; i < sf.nu; i++)
+            sf.out[j * sf.nu + i] = inShape(pts, (i / (sf.nu - 1)) * W, (j / (sf.nv - 1)) * L) ? 0 : 1;
+      }
+    };
+    if (R.floor) plane('floor', 'Floor', 0, 1, R.floorGain);
+    if (R.ceil) plane('ceil', 'Ceiling', H, -1, R.ceilGain);
+    if (R.walls && pts)
+      edges(pts).forEach(({ a, b, n: nn }, i) => {
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        mk(
+          'w' + (i + 1),
+          'Wall ' + (i + 1),
+          len,
+          H,
+          (u, v) => ({ p: V(a[0] + (b[0] - a[0]) * u, v * H, a[1] + (b[1] - a[1]) * u), n: V(nn[0], 0, nn[1]) }),
+          R.wallGain,
+        );
+      });
+    else if (R.walls) {
       mk('wF', 'Front wall', W, H, (u, v) => ({ p: V(u * W, v * H, 0), n: V(0, 0, 1) }), R.wallGain);
       mk('wB', 'Back wall', W, H, (u, v) => ({ p: V(u * W, v * H, L), n: V(0, 0, -1) }), R.wallGain);
       mk('wL', 'Left wall', L, H, (u, v) => ({ p: V(0, v * H, u * L), n: V(1, 0, 0) }), R.wallGain);
       mk('wR', 'Right wall', L, H, (u, v) => ({ p: V(W, v * H, u * L), n: V(-1, 0, 0) }), R.wallGain);
     }
-    const box = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(W, H, L)),
-      new THREE.LineBasicMaterial({ color: TC['--edge'] }),
-    );
-    box.position.set(W / 2, H / 2, L / 2);
+    /* the room's edges: round the floor and ceiling, and up each corner */
+    const C = pts || [
+        [0, 0],
+        [W, 0],
+        [W, L],
+        [0, L],
+      ],
+      ep = [];
+    C.forEach(([x, z], i) => {
+      const [x1, z1] = C[(i + 1) % C.length];
+      ep.push(x, 0, z, x1, 0, z1, x, H, z, x1, H, z1, x, 0, z, x, H, z);
+    });
+    const eg = new THREE.BufferGeometry();
+    eg.setAttribute('position', new THREE.Float32BufferAttribute(ep, 3));
+    const box = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: TC['--edge'] }));
     box.userData.vedge = true;
     G.aux.add(box);
   } else if (S.mode === 'model') {
@@ -198,8 +249,21 @@ export function buildSurfaces() {
   if (S.mode !== 'theatre' && S.mode !== 'model') {
     const st = S.mode === 'outdoor' ? 5 : 1;
     const lift = 0.004;
-    for (let x = 0; x <= W + 1e-6; x += st) pts.push(x, groundY(x, 0) + lift, 0, x, groundY(x, L) + lift, L);
-    for (let z = 0; z <= L + 1e-6; z += st) pts.push(0, groundY(0, z) + lift, z, W, groundY(W, z) + lift, z);
+    const shape = S.mode === 'indoor' && roomPts();
+    /* a line across the plan, cut to a drawn room's floor */
+    const line = (x0, z0, x1, z1) => {
+      const segs = shape
+        ? clipToShape(shape, [x0, z0], [x1, z1])
+        : [
+            [
+              [x0, z0],
+              [x1, z1],
+            ],
+          ];
+      for (const [[a, b], [c, d]] of segs) pts.push(a, groundY(a, b) + lift, b, c, groundY(c, d) + lift, d);
+    };
+    for (let x = 0; x <= W + 1e-6; x += st) line(x, 0, x, L);
+    for (let z = 0; z <= L + 1e-6; z += st) line(0, z, W, z);
     const gg = new THREE.BufferGeometry();
     gg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
     G.aux.add(

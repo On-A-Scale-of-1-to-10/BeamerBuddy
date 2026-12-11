@@ -79,7 +79,8 @@ export function wzScene(a) {
     S.mode = 'outdoor';
   } else {
     S.mode = 'indoor';
-    S.room = { ...S.room, W: a.W, L: a.L, H: a.H };
+    /* the wizard's sizes are a plain rectangle: a drawn room would override them */
+    S.room = { ...S.room, W: a.W, L: a.L, H: a.H, shape: null };
   }
   const { W, L: Ln } = siteDims(),
     asp = WZ_ASPECT[a.aspect] || 1.78,

@@ -1898,12 +1898,12 @@ textarea.notes {
     return h ? [...h, 1] : null;
   }
   function rectInQuad(Q, a) {
-    let area = 0;
+    let area2 = 0;
     for (let i = 0; i < 4; i++) {
       const p = Q[i], n = Q[(i + 1) % 4];
-      area += p[0] * n[1] - n[0] * p[1];
+      area2 += p[0] * n[1] - n[0] * p[1];
     }
-    const sg = area > 0 ? 1 : -1;
+    const sg = area2 > 0 ? 1 : -1;
     const C = Q.map((p, i) => {
       const n = Q[(i + 1) % 4], ex = n[0] - p[0], ey = n[1] - p[1], mx = -ey * sg, my = ex * sg;
       return [mx, my, -(Math.abs(mx) / 2 + Math.abs(my) / (2 * a)), mx * p[0] + my * p[1]];
@@ -2285,7 +2285,12 @@ textarea.notes {
   function screenStats(sf, amb, shadowBy) {
     let cov = 0, sum = 0, mn = Infinity, mx = 0, ov = 0, shd = 0;
     const g = sf.gain / PI;
+    let N = sf.N;
     for (let i = 0; i < sf.N; i++) {
+      if (sf.out && sf.out[i]) {
+        N--;
+        continue;
+      }
       if (sf.cnt[i] > 0) {
         cov++;
         const Lv = sf.E[i] * g;
@@ -2300,12 +2305,12 @@ textarea.notes {
     const Lamb = amb * g;
     return {
       sf,
-      cov: cov / sf.N,
+      cov: cov / N,
       avg,
       mn: cov ? mn : 0,
       mx,
-      ov: cov ? ov / sf.N : 0,
-      shd: shd / sf.N,
+      ov: cov ? ov / N : 0,
+      shd: shd / N,
       contrast: Lamb > 0 ? (avg + Lamb) / Lamb : Infinity,
       shadowBy
     };
@@ -2355,6 +2360,123 @@ textarea.notes {
       un: uniformity,
       vn: 1 / (1 - (1 - uniformity) / 3),
       on: p.on !== false
+    };
+  }
+
+  // src/core/outline.js
+  var D2R2 = Math.PI / 180;
+  function shapeCorners(walls) {
+    if (!Array.isArray(walls) || walls.length < 2) return { pts: null, err: "Add at least two walls." };
+    let x = 0, z = 0, h = 0;
+    const pts = [[0, 0]];
+    walls.forEach((w, i) => {
+      if (i) h += 180 - (+w.ang || 0);
+      x += (+w.len || 0) * Math.cos(h * D2R2);
+      z += (+w.len || 0) * Math.sin(h * D2R2);
+      pts.push([x, z]);
+    });
+    const close2 = Math.hypot(x, z);
+    if (close2 < 0.1) pts.pop();
+    if (pts.length < 3) return { pts: null, err: "The walls need to enclose a space." };
+    if (selfCrossing(pts)) return { pts: null, err: "Two walls cross: check the lengths and corner angles." };
+    if (Math.abs(area(pts)) < 1) return { pts: null, err: "The walls enclose less than 1 m² of floor." };
+    const mx = Math.min(...pts.map((p) => p[0])), mz = Math.min(...pts.map((p) => p[1]));
+    return { pts: pts.map(([a, b]) => [r3(a - mx), r3(b - mz)]), err: null, close: close2 < 0.1 ? 0 : close2 };
+  }
+  var r3 = (v) => Math.round(v * 1e3) / 1e3 + 0;
+  function area(pts) {
+    let a = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length];
+      a += x0 * z1 - x1 * z0;
+    }
+    return a / 2;
+  }
+  function bounds(pts) {
+    return { W: Math.max(...pts.map((p) => p[0])), L: Math.max(...pts.map((p) => p[1])) };
+  }
+  function edges(pts) {
+    const s = area(pts) > 0 ? 1 : -1;
+    return pts.map((a, i) => {
+      const b = pts[(i + 1) % pts.length], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+      return { a, b, n: [-dz / l * s, dx / l * s] };
+    });
+  }
+  function inShape(pts, x, z) {
+    let c = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, zi] = pts[i], [xj, zj] = pts[j];
+      if (zi > z !== zj > z && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c;
+    }
+    return c;
+  }
+  function clampToShape(pts, x, z) {
+    if (inShape(pts, x, z)) return [x, z];
+    let best = null, bd = Infinity;
+    for (const { a, b } of edges(pts)) {
+      const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))), px = a[0] + t * dx, pz = a[1] + t * dz, d = (px - x) ** 2 + (pz - z) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = [px, pz];
+      }
+    }
+    return best;
+  }
+  function cross(p, q, a, b) {
+    const rx = q[0] - p[0], rz = q[1] - p[1], sx = b[0] - a[0], sz = b[1] - a[1], d = rx * sz - rz * sx;
+    if (Math.abs(d) < 1e-12) return null;
+    const t = ((a[0] - p[0]) * sz - (a[1] - p[1]) * sx) / d, u = ((a[0] - p[0]) * rz - (a[1] - p[1]) * rx) / d;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : null;
+  }
+  function selfCrossing(pts) {
+    const n = pts.length;
+    for (let i = 0; i < n; i++)
+      for (let j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) continue;
+        const t = cross(pts[i], pts[(i + 1) % n], pts[j], pts[(j + 1) % n]);
+        if (t != null) return true;
+      }
+    return false;
+  }
+  function castPlan(pts, x, z, dx, dz) {
+    let best = null;
+    edges(pts).forEach(({ a, b }, i) => {
+      const t = cross([x, z], [x + dx * 1e4, z + dz * 1e4], a, b);
+      if (t != null && t > 1e-9 && (!best || t * 1e4 < best.d)) best = { d: t * 1e4, i };
+    });
+    return best;
+  }
+  function clipToShape(pts, p, q) {
+    const ts = [0, 1];
+    for (const { a, b } of edges(pts)) {
+      const t = cross(p, q, a, b);
+      if (t != null) ts.push(t);
+    }
+    ts.sort((m, n) => m - n);
+    const at = (t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+    const out = [];
+    for (let i = 0; i + 1 < ts.length; i++) {
+      if (ts[i + 1] - ts[i] < 1e-9) continue;
+      const m = at((ts[i] + ts[i + 1]) / 2);
+      if (inShape(pts, m[0], m[1])) out.push([at(ts[i]), at(ts[i + 1])]);
+    }
+    return out;
+  }
+  function shapeHit(pts, clr) {
+    const E = edges(pts).map(({ a, b, n }) => ({
+      a: [a[0] + n[0] * clr, a[1] + n[1] * clr],
+      b: [b[0] + n[0] * clr, b[1] + n[1] * clr],
+      n
+    }));
+    return (a, b) => {
+      if (!inShape(pts, a.x, a.z)) return null;
+      let t = null;
+      for (const e of E) {
+        if ((b.x - a.x) * e.n[0] + (b.z - a.z) * e.n[1] >= 0) continue;
+        const s = cross([a.x, a.z], [b.x, b.z], e.a, e.b);
+        if (s != null && (t == null || s < t)) t = s;
+      }
+      return t;
     };
   }
 
@@ -9342,6 +9464,8 @@ textarea.notes {
   }
   function venueHit(clr) {
     if (noWalls()) return null;
+    const pts = roomPts();
+    if (pts) return shapeHit(pts, clr);
     const box = boxHit(planBox(), clr);
     if (!hasMesh()) return box;
     return (a, b) => {
@@ -9375,6 +9499,11 @@ textarea.notes {
   }
   var insideMesh = (o) => hasMesh() && insideFromProbes(probes(o));
   var outside = (P, tol = 5e-3) => {
+    const pts = roomPts();
+    if (pts) {
+      const [x, z] = clampToShape(pts, P.x, P.z);
+      return Math.hypot(x - P.x, z - P.z) > tol;
+    }
     const B = planBox();
     return P.x < B.x0 - tol || P.x > B.x1 + tol || P.z < B.z0 - tol || P.z > B.z1 + tol;
   };
@@ -9887,23 +10016,66 @@ textarea.notes {
     }
     const rs = 0.22 / q;
     if (S.mode === "indoor") {
-      const { L: L2, W: W2, H } = S.room;
+      const { H } = S.room, { W: W2, L: L2 } = siteDims(), pts2 = roomPts();
       const R = S.room;
       const n = (a) => clamp(Math.round(a / rs), 8, 90);
-      const mk = (k, lab, a, b, fn, g) => surfaces.push(makeSurface(k, "room", lab, n(a), n(b), fn, g, null, null, null));
-      if (R.floor) mk("floor", "Floor", W2, L2, (u, v) => ({ p: V(u * W2, 0, v * L2), n: V(0, 1, 0) }), R.floorGain);
-      if (R.ceil) mk("ceil", "Ceiling", W2, L2, (u, v) => ({ p: V(u * W2, H, v * L2), n: V(0, -1, 0) }), R.ceilGain);
-      if (R.walls) {
+      const mk = (k, lab, a, b, fn, g) => {
+        const sf = makeSurface(k, "room", lab, n(a), n(b), fn, g, null, null, null);
+        surfaces.push(sf);
+        return sf;
+      };
+      const plane = (k, lab, y, ny, g) => {
+        const sf = mk(
+          k,
+          lab,
+          W2,
+          L2,
+          (u, v) => {
+            const [x, z] = pts2 ? clampToShape(pts2, u * W2, v * L2) : [u * W2, v * L2];
+            return { p: V(x, y, z), n: V(0, ny, 0) };
+          },
+          g
+        );
+        if (pts2) {
+          sf.out = new Uint8Array(sf.N);
+          for (let j = 0; j < sf.nv; j++)
+            for (let i = 0; i < sf.nu; i++)
+              sf.out[j * sf.nu + i] = inShape(pts2, i / (sf.nu - 1) * W2, j / (sf.nv - 1) * L2) ? 0 : 1;
+        }
+      };
+      if (R.floor) plane("floor", "Floor", 0, 1, R.floorGain);
+      if (R.ceil) plane("ceil", "Ceiling", H, -1, R.ceilGain);
+      if (R.walls && pts2)
+        edges(pts2).forEach(({ a, b, n: nn }, i) => {
+          const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          mk(
+            "w" + (i + 1),
+            "Wall " + (i + 1),
+            len,
+            H,
+            (u, v) => ({ p: V(a[0] + (b[0] - a[0]) * u, v * H, a[1] + (b[1] - a[1]) * u), n: V(nn[0], 0, nn[1]) }),
+            R.wallGain
+          );
+        });
+      else if (R.walls) {
         mk("wF", "Front wall", W2, H, (u, v) => ({ p: V(u * W2, v * H, 0), n: V(0, 0, 1) }), R.wallGain);
         mk("wB", "Back wall", W2, H, (u, v) => ({ p: V(u * W2, v * H, L2), n: V(0, 0, -1) }), R.wallGain);
         mk("wL", "Left wall", L2, H, (u, v) => ({ p: V(0, v * H, u * L2), n: V(1, 0, 0) }), R.wallGain);
         mk("wR", "Right wall", L2, H, (u, v) => ({ p: V(W2, v * H, u * L2), n: V(-1, 0, 0) }), R.wallGain);
       }
-      const box = new THREE.LineSegments(
-        new THREE.EdgesGeometry(new THREE.BoxGeometry(W2, H, L2)),
-        new THREE.LineBasicMaterial({ color: TC["--edge"] })
-      );
-      box.position.set(W2 / 2, H / 2, L2 / 2);
+      const C = pts2 || [
+        [0, 0],
+        [W2, 0],
+        [W2, L2],
+        [0, L2]
+      ], ep = [];
+      C.forEach(([x, z], i) => {
+        const [x1, z1] = C[(i + 1) % C.length];
+        ep.push(x, 0, z, x1, 0, z1, x, H, z, x1, H, z1, x, 0, z, x, H, z);
+      });
+      const eg = new THREE.BufferGeometry();
+      eg.setAttribute("position", new THREE.Float32BufferAttribute(ep, 3));
+      const box = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: TC["--edge"] }));
       box.userData.vedge = true;
       G.aux.add(box);
     } else if (S.mode === "model") {
@@ -9935,8 +10107,18 @@ textarea.notes {
     if (S.mode !== "theatre" && S.mode !== "model") {
       const st = S.mode === "outdoor" ? 5 : 1;
       const lift = 4e-3;
-      for (let x = 0; x <= W + 1e-6; x += st) pts.push(x, groundY(x, 0) + lift, 0, x, groundY(x, L) + lift, L);
-      for (let z = 0; z <= L + 1e-6; z += st) pts.push(0, groundY(0, z) + lift, z, W, groundY(W, z) + lift, z);
+      const shape = S.mode === "indoor" && roomPts();
+      const line = (x0, z0, x1, z1) => {
+        const segs = shape ? clipToShape(shape, [x0, z0], [x1, z1]) : [
+          [
+            [x0, z0],
+            [x1, z1]
+          ]
+        ];
+        for (const [[a, b], [c, d]] of segs) pts.push(a, groundY(a, b) + lift, b, c, groundY(c, d) + lift, d);
+      };
+      for (let x = 0; x <= W + 1e-6; x += st) line(x, 0, x, L);
+      for (let z = 0; z <= L + 1e-6; z += st) line(0, z, W, z);
       const gg = new THREE.BufferGeometry();
       gg.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
       G.aux.add(
@@ -9950,7 +10132,7 @@ textarea.notes {
   }
 
   // src/core/aim.js
-  var D2R2 = Math.PI / 180;
+  var D2R3 = Math.PI / 180;
   var r2 = (x) => Math.round(x * 100) / 100 + 0;
   function aimAngles(d, { cx, cy, roll, pitch }) {
     const c0 = rolled(cx, cy, roll);
@@ -9958,7 +10140,7 @@ textarea.notes {
     const A = c0.y, B = -c0.z, k = n * d.y / len, R = Math.hypot(A, B);
     let P = null;
     if (Math.abs(k) <= R) {
-      const base = Math.atan2(B, A) / D2R2, off = Math.acos(k / R) / D2R2;
+      const base = Math.atan2(B, A) / D2R3, off = Math.acos(k / R) / D2R3;
       const wrap = (a) => ((a + 180) % 360 + 360) % 360 - 180;
       const cands = [wrap(base + off), wrap(base - off)].filter((a) => a >= -90 - 1e-9 && a <= 90 + 1e-9);
       if (cands.length) P = cands.reduce((a, b) => Math.abs(b - pitch) < Math.abs(a - pitch) ? b : a);
@@ -9974,15 +10156,15 @@ textarea.notes {
     return { yaw: yawFor(d, vx, vz), reached: true };
   }
   function rolled(cx, cy, roll) {
-    const rr = roll * D2R2;
+    const rr = roll * D2R3;
     return { x: cx * Math.cos(rr) - cy * Math.sin(rr), y: cx * Math.sin(rr) + cy * Math.cos(rr), z: -1 };
   }
   function level(c0, P) {
-    const p = P * D2R2;
+    const p = P * D2R3;
     return { vx: c0.x, vz: c0.y * Math.sin(p) + c0.z * Math.cos(p) };
   }
   function yawFor(d, vx, vz) {
-    let yaw = Math.atan2(d.x, d.z) / D2R2 - Math.atan2(vx, vz) / D2R2;
+    let yaw = Math.atan2(d.x, d.z) / D2R3 - Math.atan2(vx, vz) / D2R3;
     yaw = ((yaw + 180) % 360 + 360) % 360 - 180;
     if (yaw === -180) yaw = 180;
     return r2(yaw);
@@ -9991,14 +10173,14 @@ textarea.notes {
     const len = Math.hypot(dir.x, dir.y, dir.z);
     if (!len) return null;
     const hx = Math.hypot(dir.x, dir.z) / len;
-    if (hx < Math.sin(D2R2)) return null;
+    if (hx < Math.sin(D2R3)) return null;
     const t = ((px - o.x) * dir.x + (pz - o.z) * dir.z) / (dir.x * dir.x + dir.z * dir.z);
     if (t < 0) return null;
     return o.y + t * dir.y;
   }
   function alongAxis(o, dir, p, a) {
     const A = dir.x * dir.x + dir.y * dir.y + dir.z * dir.z, B = dir.x * a.x + dir.y * a.y + dir.z * a.z, wx = o.x - p.x, wy = o.y - p.y, wz = o.z - p.z, D = dir.x * wx + dir.y * wy + dir.z * wz, E = a.x * wx + a.y * wy + a.z * wz, den = A - B * B;
-    if (!A || den < A * Math.sin(D2R2) ** 2) return null;
+    if (!A || den < A * Math.sin(D2R3) ** 2) return null;
     if ((B * E - D) / den < 0) return null;
     return (A * E - B * D) / den;
   }
@@ -10556,13 +10738,13 @@ textarea.notes {
       fld("Centre X", num(c, "cx", { min: -500, max: 1500, after: () => genCrowd(c) })),
       fld("Centre Z", num(c, "cz", { min: -500, max: 1500, after: () => genCrowd(c) }))
     );
-    const area = c.w * c.d * FT * FT;
+    const area2 = c.w * c.d * FT * FT;
     e.append(
       g,
       el(
         "p",
         "note",
-        `${area.toFixed(0)} sq ft ÷ ${crowdDens(c)[2]} sq ft per person = <b>${crowdCount(c)}</b> people. Moving or editing a single person in this area is kept until the area is changed or reshuffled.`
+        `${area2.toFixed(0)} sq ft ÷ ${crowdDens(c)[2]} sq ft per person = <b>${crowdCount(c)}</b> people. Moving or editing a single person in this area is kept until the area is changed or reshuffled.`
       )
     );
     if (S.people.length > 1e3)
@@ -10755,9 +10937,9 @@ textarea.notes {
     const rs = sec("Stage risers", [
       btn("+ Add riser", () => {
         const A = stageAnchor();
-        const r3 = newRiser({ yaw: A.yaw, ...stagePt(A, 0, 2.5) });
-        S.risers.push(r3);
-        S.sel = { kind: "rsr", id: r3.id };
+        const r4 = newRiser({ yaw: A.yaw, ...stagePt(A, 0, 2.5) });
+        S.risers.push(r4);
+        S.sel = { kind: "rsr", id: r4.id };
         changed("surf");
         render();
       }),
@@ -10771,21 +10953,21 @@ textarea.notes {
       )
     );
     const rl = el("div", "list");
-    (S.risers || []).forEach((r3) => {
+    (S.risers || []).forEach((r4) => {
       const it = el("button", "item");
       it.type = "button";
-      it.setAttribute("aria-current", S.sel && S.sel.id === r3.id ? "true" : "false");
+      it.setAttribute("aria-current", S.sel && S.sel.id === r4.id ? "true" : "false");
       const d = el("span", "dot");
       d.style.background = "var(--riser-base)";
       d.style.border = "1px solid var(--edge)";
       const mid = el("div");
       mid.style.minWidth = "0";
       mid.append(
-        el("div", "nm", esc(r3.name)),
-        el("div", "sub", `${fmtLen(r3.w, 2)} × ${fmtLen(r3.d, 2)} · ${fmtLen(r3.h, 2)} high`)
+        el("div", "nm", esc(r4.name)),
+        el("div", "sub", `${fmtLen(r4.w, 2)} × ${fmtLen(r4.d, 2)} · ${fmtLen(r4.h, 2)} high`)
       );
       it.append(d, mid, el("div", "ro", ""));
-      it.addEventListener("click", () => select("rsr", r3.id));
+      it.addEventListener("click", () => select("rsr", r4.id));
       rl.append(it);
     });
     if (!(S.risers || []).length) rl.append(el("p", "note", "No risers in this plan."));
@@ -11921,6 +12103,97 @@ textarea.notes {
   }
 
   // src/ui/panels/venue.js
+  function syncRoom() {
+    const r = roomShape();
+    if (r && r.pts) Object.assign(S.room, bounds(r.pts));
+  }
+  function roomShapeSeg() {
+    const seg = el("div", "seg");
+    seg.setAttribute("role", "group");
+    seg.setAttribute("aria-label", "Room shape");
+    const custom = Array.isArray(S.room.shape);
+    [
+      [false, "Rectangle"],
+      [true, "Walls (any shape)"]
+    ].forEach(([v, l]) => {
+      const b = btn(
+        l,
+        () => {
+          if (v === custom) return;
+          if (v) {
+            const { W, L } = S.room;
+            S.room.shape = [{ len: W }, { len: L, ang: 90 }, { len: W, ang: 90 }];
+          } else {
+            syncRoom();
+            S.room.shape = null;
+          }
+          changed("surf");
+          render();
+        },
+        ""
+      );
+      b.setAttribute("aria-pressed", v === custom ? "true" : "false");
+      seg.append(b);
+    });
+    return seg;
+  }
+  function wallRows() {
+    const walls = S.room.shape, out = [];
+    const status = el("p", "note");
+    status.setAttribute("role", "status");
+    const update = () => {
+      syncRoom();
+      const r = roomShape();
+      status.textContent = !r.pts ? r.err + " Until then the room is drawn as a rectangle." : r.close ? `The last wall, from the end of wall ${walls.length} back to the start, is ${fmtLen(r.close)}.` : `Wall ${walls.length} ends where wall 1 starts: the room is closed.`;
+    };
+    walls.forEach((w, i) => {
+      const n = i + 1, g = el("div", "grid3");
+      g.append(
+        fld(`Wall ${n} length`, num(w, "len", { id: `wall-${n}-len`, min: 0.1, max: 500, on: "surf", after: update }))
+      );
+      if (i)
+        g.append(
+          fld(
+            `Corner before wall ${n} °`,
+            num(w, "ang", { id: `wall-${n}-ang`, kind: "n", step: 1, min: 1, max: 359, on: "surf", after: update })
+          )
+        );
+      else g.append(el("span"));
+      if (walls.length > 2) {
+        const x = btn(
+          "Remove",
+          () => {
+            walls.splice(i, 1);
+            syncRoom();
+            changed("surf");
+            render();
+          },
+          "btn sm ghost"
+        );
+        x.setAttribute("aria-label", `Remove wall ${n}`);
+        g.append(x);
+      }
+      out.push(g);
+    });
+    const add2 = btn("+ Add wall", () => {
+      walls.push({ len: 2, ang: 90 });
+      syncRoom();
+      changed("surf");
+      render();
+      document.getElementById(`wall-${walls.length}-len`)?.focus();
+    });
+    update();
+    out.push(
+      add2,
+      status,
+      el(
+        "p",
+        "note",
+        "Go round the room in order, measuring each wall. A corner angle is as measured inside the room: 90° for an ordinary corner, 270° for the inside corner of an L, 135° for a cut corner. The last wall is added to close the room."
+      )
+    );
+    return out;
+  }
   function renderLook() {
     const L = S.look;
     const s = sec(S.mode === "model" ? "Model display" : "Venue display");
@@ -12067,13 +12340,20 @@ textarea.notes {
       renderTheatre();
     } else if (S.mode === "indoor") {
       const s = sec("Room");
-      const g = el("div", "grid3");
-      g.append(
-        fld("Length (Z)", num(S.room, "L", { min: 2, max: 200, on: "surf" })),
-        fld("Width (X)", num(S.room, "W", { min: 2, max: 200, on: "surf" })),
-        fld("Height", num(S.room, "H", { min: 2, max: 60, on: "surf" }))
-      );
-      s.append(g);
+      s.append(roomShapeSeg());
+      if (Array.isArray(S.room.shape)) {
+        const g = el("div", "grid3");
+        g.append(fld("Height", num(S.room, "H", { min: 2, max: 60, on: "surf" })));
+        s.append(g, ...wallRows());
+      } else {
+        const g = el("div", "grid3");
+        g.append(
+          fld("Length (Z)", num(S.room, "L", { min: 2, max: 200, on: "surf" })),
+          fld("Width (X)", num(S.room, "W", { min: 2, max: 200, on: "surf" })),
+          fld("Height", num(S.room, "H", { min: 2, max: 60, on: "surf" }))
+        );
+        s.append(g);
+      }
       const g2 = el("div", "grid3");
       g2.append(
         fld("Wall gain", num(S.room, "wallGain", { kind: "n", step: 0.05, min: 0, max: 2, on: "surf" })),
@@ -12092,7 +12372,7 @@ textarea.notes {
         el(
           "p",
           "note",
-          "Gain is the surface reflectance vs. a matte white reference: white paint ≈ 0.8–0.9, grey ≈ 0.3–0.5, black ≈ 0.05. The front wall sits at Z = 0 and the room runs toward +Z."
+          "Gain is the surface reflectance vs. a matte white reference: white paint ≈ 0.8–0.9, grey ≈ 0.3–0.5, black ≈ 0.05. " + (Array.isArray(S.room.shape) ? "Wall 1 runs along X from the origin and the room runs toward +Z." : "The front wall sits at Z = 0 and the room runs toward +Z.")
         )
       );
       panel.append(s);
@@ -12719,7 +12999,7 @@ textarea.notes {
       S.mode = "outdoor";
     } else {
       S.mode = "indoor";
-      S.room = { ...S.room, W: a.W, L: a.L, H: a.H };
+      S.room = { ...S.room, W: a.W, L: a.L, H: a.H, shape: null };
     }
     const { W, L: Ln } = siteDims(), asp = WZ_ASPECT[a.aspect] || 1.78, g = S.mode === "theatre" ? thG() : null;
     const Hroom = S.mode === "indoor" ? S.room.H : S.mode === "theatre" ? S.th.flyH : 12;
@@ -14008,12 +14288,12 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
         fld(
           "Native W × H px",
           (() => {
-            const r3 = el("div", "row");
-            r3.style.flexWrap = "nowrap";
+            const r4 = el("div", "row");
+            r4.style.flexWrap = "nowrap";
             const a = num(p, "cRw", { kind: "n", min: 100, max: 2e4 });
             const b = num(p, "cRh", { kind: "n", min: 100, max: 2e4 });
-            r3.append(a, b);
-            return r3;
+            r4.append(a, b);
+            return r4;
           })()
         )
       );
@@ -15982,6 +16262,20 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     return { d, lat: lx, edge, foot: [s.x + ux * c + uz * sn, s.z - ux * sn + uz * c] };
   }
   function wallsAt(x, z, y) {
+    const pts = S.mode === "indoor" && roomPts();
+    if (pts) {
+      const out = [];
+      [
+        ["x", 1, 0],
+        ["x", -1, 0],
+        ["z", 0, 1],
+        ["z", 0, -1]
+      ].forEach(([ax, dx, dz]) => {
+        const h = castPlan(pts, x, z, dx, dz);
+        if (h) out.push(["Wall " + (h.i + 1), ax, ax === "x" ? x + dx * h.d : z + dz * h.d]);
+      });
+      return out;
+    }
     if (S.mode === "indoor") {
       const { W, L } = S.room;
       return [
@@ -17946,15 +18240,15 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
     );
     mesh.userData.surfKey = key;
     G.surf.add(mesh);
-    const edges = new THREE.LineSegments(
+    const edges2 = new THREE.LineSegments(
       new THREE.EdgesGeometry(
         new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(tris), 3)),
         25
       ),
       new THREE.LineBasicMaterial({ color: TC["--edge"], transparent: true, opacity: 0.55, clippingPlanes: cut })
     );
-    edges.userData.model = edges.userData.vedge = true;
-    G.aux.add(edges);
+    edges2.userData.model = edges2.userData.vedge = true;
+    G.aux.add(edges2);
     return {
       key,
       kind: "model",
@@ -17984,14 +18278,14 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
   function buildModelSurfaces(q) {
     if (!MODELGEO) return;
     const M = S.model;
-    let area = 0;
+    let area2 = 0;
     const T = MODELGEO.tris;
     for (let i = 0; i < T.length; i += 9) {
-      area += V(T[i + 3] - T[i], T[i + 4] - T[i + 1], T[i + 5] - T[i + 2]).cross(V(T[i + 6] - T[i], T[i + 7] - T[i + 1], T[i + 8] - T[i + 2])).length() / 2;
+      area2 += V(T[i + 3] - T[i], T[i + 4] - T[i + 1], T[i + 5] - T[i + 2]).cross(V(T[i + 6] - T[i], T[i + 7] - T[i + 1], T[i + 8] - T[i + 2])).length() / 2;
     }
     const cap = q < 1 ? 25e3 : 7e4;
     let target2 = q < 1 ? 0.6 : 0.32;
-    const est = area / (target2 * target2 * 0.43) + MODELGEO.count * 1.5;
+    const est = area2 / (target2 * target2 * 0.43) + MODELGEO.count * 1.5;
     if (est > cap) target2 *= Math.sqrt(est / cap);
     MODELGEO.target = target2;
     MODELGEO.names.forEach((nm, gi) => {
@@ -18292,6 +18586,17 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
       H: Math.max(t.houseH, t.flyH)
     };
   }
+  var shapeMemo = { k: null, r: null };
+  function roomShape() {
+    if (S.mode !== "indoor" || !Array.isArray(S.room.shape)) return null;
+    const k = JSON.stringify(S.room.shape);
+    if (shapeMemo.k !== k) shapeMemo = { k, r: shapeCorners(S.room.shape) };
+    return shapeMemo.r;
+  }
+  function roomPts() {
+    const r = roomShape();
+    return r && r.pts;
+  }
   function siteDims() {
     if (S.mode === "model") {
       return MODELGEO ? { W: Math.max(1, MODELGEO.size[0]), L: Math.max(1, MODELGEO.size[2]) } : { W: 10, L: 10 };
@@ -18300,7 +18605,9 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
       const g = thG();
       return { W: g.W, L: g.L };
     }
-    return S.mode === "outdoor" ? { W: S.site.W, L: S.site.L } : { W: S.room.W, L: S.room.L };
+    if (S.mode === "outdoor") return { W: S.site.W, L: S.site.L };
+    const pts = roomPts();
+    return pts ? bounds(pts) : { W: S.room.W, L: S.room.L };
   }
   function groundY(x, z) {
     if (S.mode === "model") return modelGround(x, z);

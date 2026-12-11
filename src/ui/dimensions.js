@@ -1,7 +1,8 @@
 // Floor-plan dimensions in the 3D view: distances to walls and screens, typed lengths that move objects.
 import { D2R, FT, clamp } from '../core/units.js';
 import { personLabel } from '../scene/compute.js';
-import { V, arcOf, groundY, personBase, screenLocal, screenWorld, thG } from '../scene/geometry.js';
+import { castPlan } from '../core/outline.js';
+import { V, arcOf, groundY, personBase, roomPts, screenLocal, screenWorld, thG } from '../scene/geometry.js';
 import { BVH, bvhRay } from '../scene/model.js';
 import { TC, labelsEl, scene } from '../scene/three.js';
 import { fmtLen, fromD, modelOf, toD } from '../state/bound.js';
@@ -115,6 +116,21 @@ export function toScreenPlan(s, x, z) {
 }
 /* walls around a plan point as [name, axis, coordinate]; outdoor sites have none */
 export function wallsAt(x, z, y) {
+  const pts = S.mode === 'indoor' && roomPts();
+  if (pts) {
+    /* a drawn room: the nearest wall straight out each way along X and Z, named as the Venue panel numbers them */
+    const out = [];
+    [
+      ['x', 1, 0],
+      ['x', -1, 0],
+      ['z', 0, 1],
+      ['z', 0, -1],
+    ].forEach(([ax, dx, dz]) => {
+      const h = castPlan(pts, x, z, dx, dz);
+      if (h) out.push(['Wall ' + (h.i + 1), ax, ax === 'x' ? x + dx * h.d : z + dz * h.d]);
+    });
+    return out;
+  }
   if (S.mode === 'indoor') {
     const { W, L } = S.room;
     return [

@@ -2,8 +2,9 @@
 // lighting's ray index). Drags sweep against venueHit(); typed positions are never refused, only warned about by
 // wallWarning(). Anything with "Can sit past walls" switched on is left alone.
 import { boxHit, insideFromProbes } from '../core/collide.js';
+import { clampToShape, shapeHit } from '../core/outline.js';
 import { S } from '../state/live.js';
-import { V, baseAt, lensPos, screenMatrix, screenWorld, siteDims, thG } from './geometry.js';
+import { V, baseAt, lensPos, roomPts, screenMatrix, screenWorld, siteDims, thG } from './geometry.js';
 import { BVH, MODELGEO, bvhRay, bvhTrace } from './model.js';
 
 export const PROJ_CLR = 0.3;
@@ -32,6 +33,8 @@ export function ceilAt() {
 /* segment test against the venue keeping clr away from walls, or null where nothing collides (outdoor) */
 export function venueHit(clr) {
   if (noWalls()) return null;
+  const pts = roomPts();
+  if (pts) return shapeHit(pts, clr);
   const box = boxHit(planBox(), clr);
   if (!hasMesh()) return box;
   return (a, b) => {
@@ -81,6 +84,11 @@ function probes(o) {
 }
 const insideMesh = (o) => hasMesh() && insideFromProbes(probes(o));
 const outside = (P, tol = 0.005) => {
+  const pts = roomPts();
+  if (pts) {
+    const [x, z] = clampToShape(pts, P.x, P.z);
+    return Math.hypot(x - P.x, z - P.z) > tol;
+  }
   const B = planBox();
   return P.x < B.x0 - tol || P.x > B.x1 + tol || P.z < B.z0 - tol || P.z > B.z1 + tol;
 };

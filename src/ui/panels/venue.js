@@ -1,6 +1,7 @@
 // Venue panel: room, outdoor site, theatre or imported model, and the venue look.
 import { FT } from '../../core/units.js';
-import { groundY, thG } from '../../scene/geometry.js';
+import { bounds } from '../../core/outline.js';
+import { groundY, roomShape, thG } from '../../scene/geometry.js';
 import { LOOK_COLS, LOOK_PRESETS } from '../../scene/look.js';
 import { renderModel } from '../../scene/model.js';
 import { fmtLen } from '../../state/bound.js';
@@ -13,6 +14,107 @@ import { btn, changed, chk, fld, num, panel, render, sec, sel } from '../panel.j
 import { curProj } from './catalog.js';
 import { fitProj, targetScreen } from './projectors.js';
 /* ---------- Venue ---------- */
+/* a drawn room's width and length follow its walls, so everything sized from the room (wizard, summary) agrees */
+function syncRoom() {
+  const r = roomShape();
+  if (r && r.pts) Object.assign(S.room, bounds(r.pts));
+}
+/* Rectangle (length and width) or Walls (typed one by one, for any shape) */
+function roomShapeSeg() {
+  const seg = el('div', 'seg');
+  seg.setAttribute('role', 'group');
+  seg.setAttribute('aria-label', 'Room shape');
+  const custom = Array.isArray(S.room.shape);
+  [
+    [false, 'Rectangle'],
+    [true, 'Walls (any shape)'],
+  ].forEach(([v, l]) => {
+    const b = btn(
+      l,
+      () => {
+        if (v === custom) return;
+        if (v) {
+          const { W, L } = S.room;
+          S.room.shape = [{ len: W }, { len: L, ang: 90 }, { len: W, ang: 90 }];
+        } else {
+          syncRoom();
+          S.room.shape = null;
+        }
+        changed('surf');
+        render();
+      },
+      '',
+    );
+    b.setAttribute('aria-pressed', v === custom ? 'true' : 'false');
+    seg.append(b);
+  });
+  return seg;
+}
+/* the typed walls, in order around the room: each one's length and the corner angle before it, then the wall that
+   closes the room (worked out) or why the walls don't make a room */
+function wallRows() {
+  const walls = S.room.shape,
+    out = [];
+  const status = el('p', 'note');
+  status.setAttribute('role', 'status');
+  const update = () => {
+    syncRoom();
+    const r = roomShape();
+    status.textContent = !r.pts
+      ? r.err + ' Until then the room is drawn as a rectangle.'
+      : r.close
+        ? `The last wall, from the end of wall ${walls.length} back to the start, is ${fmtLen(r.close)}.`
+        : `Wall ${walls.length} ends where wall 1 starts: the room is closed.`;
+  };
+  walls.forEach((w, i) => {
+    const n = i + 1,
+      g = el('div', 'grid3');
+    g.append(
+      fld(`Wall ${n} length`, num(w, 'len', { id: `wall-${n}-len`, min: 0.1, max: 500, on: 'surf', after: update })),
+    );
+    if (i)
+      g.append(
+        fld(
+          `Corner before wall ${n} °`,
+          num(w, 'ang', { id: `wall-${n}-ang`, kind: 'n', step: 1, min: 1, max: 359, on: 'surf', after: update }),
+        ),
+      );
+    else g.append(el('span'));
+    if (walls.length > 2) {
+      const x = btn(
+        'Remove',
+        () => {
+          walls.splice(i, 1);
+          syncRoom();
+          changed('surf');
+          render();
+        },
+        'btn sm ghost',
+      );
+      x.setAttribute('aria-label', `Remove wall ${n}`);
+      g.append(x);
+    }
+    out.push(g);
+  });
+  const add = btn('+ Add wall', () => {
+    walls.push({ len: 2, ang: 90 });
+    syncRoom();
+    changed('surf');
+    render();
+    document.getElementById(`wall-${walls.length}-len`)?.focus();
+  });
+  update();
+  out.push(
+    add,
+    status,
+    el(
+      'p',
+      'note',
+      'Go round the room in order, measuring each wall. A corner angle is as measured inside the room: 90° for an ordinary corner, 270° for the inside corner of an L, 135° for a cut corner. The last wall is added to close the room.',
+    ),
+  );
+  return out;
+}
 /* how the walls, floors and imported model are drawn, so beams, screens and equipment stand out; display only */
 export function renderLook() {
   const L = S.look;
@@ -165,13 +267,20 @@ export function renderVenue() {
     renderTheatre();
   } else if (S.mode === 'indoor') {
     const s = sec('Room');
-    const g = el('div', 'grid3');
-    g.append(
-      fld('Length (Z)', num(S.room, 'L', { min: 2, max: 200, on: 'surf' })),
-      fld('Width (X)', num(S.room, 'W', { min: 2, max: 200, on: 'surf' })),
-      fld('Height', num(S.room, 'H', { min: 2, max: 60, on: 'surf' })),
-    );
-    s.append(g);
+    s.append(roomShapeSeg());
+    if (Array.isArray(S.room.shape)) {
+      const g = el('div', 'grid3');
+      g.append(fld('Height', num(S.room, 'H', { min: 2, max: 60, on: 'surf' })));
+      s.append(g, ...wallRows());
+    } else {
+      const g = el('div', 'grid3');
+      g.append(
+        fld('Length (Z)', num(S.room, 'L', { min: 2, max: 200, on: 'surf' })),
+        fld('Width (X)', num(S.room, 'W', { min: 2, max: 200, on: 'surf' })),
+        fld('Height', num(S.room, 'H', { min: 2, max: 60, on: 'surf' })),
+      );
+      s.append(g);
+    }
     const g2 = el('div', 'grid3');
     g2.append(
       fld('Wall gain', num(S.room, 'wallGain', { kind: 'n', step: 0.05, min: 0, max: 2, on: 'surf' })),
@@ -190,7 +299,10 @@ export function renderVenue() {
       el(
         'p',
         'note',
-        'Gain is the surface reflectance vs. a matte white reference: white paint ≈ 0.8–0.9, grey ≈ 0.3–0.5, black ≈ 0.05. The front wall sits at Z = 0 and the room runs toward +Z.',
+        'Gain is the surface reflectance vs. a matte white reference: white paint ≈ 0.8–0.9, grey ≈ 0.3–0.5, black ≈ 0.05. ' +
+          (Array.isArray(S.room.shape)
+            ? 'Wall 1 runs along X from the origin and the room runs toward +Z.'
+            : 'The front wall sits at Z = 0 and the room runs toward +Z.'),
       ),
     );
     panel.append(s);

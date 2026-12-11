@@ -137,7 +137,13 @@ export function screenStats(sf, amb, shadowBy) {
     ov = 0,
     shd = 0;
   const g = sf.gain / PI;
+  /* a drawn room's floor and ceiling: points pulled in from outside the walls (out) don't count */
+  let N = sf.N;
   for (let i = 0; i < sf.N; i++) {
+    if (sf.out && sf.out[i]) {
+      N--;
+      continue;
+    }
     if (sf.cnt[i] > 0) {
       cov++;
       const Lv = sf.E[i] * g;
@@ -152,12 +158,12 @@ export function screenStats(sf, amb, shadowBy) {
   const Lamb = amb * g;
   return {
     sf,
-    cov: cov / sf.N,
+    cov: cov / N,
     avg,
     mn: cov ? mn : 0,
     mx,
-    ov: cov ? ov / sf.N : 0,
-    shd: shd / sf.N,
+    ov: cov ? ov / N : 0,
+    shd: shd / N,
     contrast: Lamb > 0 ? (avg + Lamb) / Lamb : Infinity,
     shadowBy,
   };

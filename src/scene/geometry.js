@@ -1,5 +1,6 @@
 // Venue geometry helpers: slopes, the theatre's dimensions, screen and riser frames, curved-screen maths. Uses three.js vectors.
 import { D2R, PI, clamp } from '../core/units.js';
+import { bounds, shapeCorners } from '../core/outline.js';
 import { MODELGEO, modelGround } from './model.js';
 import { S } from '../state/live.js';
 /* ============================== GEOMETRY HELPERS ============================== */
@@ -29,6 +30,20 @@ export function thG() {
     H: Math.max(t.houseH, t.flyH),
   };
 }
+let shapeMemo = { k: null, r: null };
+/* an indoor room drawn from typed walls: { pts, err, close } (pts null when the walls don't make a room), or null for
+   a plain rectangle */
+export function roomShape() {
+  if (S.mode !== 'indoor' || !Array.isArray(S.room.shape)) return null;
+  const k = JSON.stringify(S.room.shape);
+  if (shapeMemo.k !== k) shapeMemo = { k, r: shapeCorners(S.room.shape) };
+  return shapeMemo.r;
+}
+/* the drawn room's corners [[x, z], ...], or null when the room is the W × L rectangle */
+export function roomPts() {
+  const r = roomShape();
+  return r && r.pts;
+}
 export function siteDims() {
   if (S.mode === 'model') {
     return MODELGEO ? { W: Math.max(1, MODELGEO.size[0]), L: Math.max(1, MODELGEO.size[2]) } : { W: 10, L: 10 };
@@ -37,7 +52,9 @@ export function siteDims() {
     const g = thG();
     return { W: g.W, L: g.L };
   }
-  return S.mode === 'outdoor' ? { W: S.site.W, L: S.site.L } : { W: S.room.W, L: S.room.L };
+  if (S.mode === 'outdoor') return { W: S.site.W, L: S.site.L };
+  const pts = roomPts();
+  return pts ? bounds(pts) : { W: S.room.W, L: S.room.L };
 }
 export function groundY(x, z) {
   if (S.mode === 'model') return modelGround(x, z);
