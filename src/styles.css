@@ -675,16 +675,24 @@ main {
   flex-direction: column;
   gap: 8px;
 }
-/* docked, it can fold down to its header row; floating, the fold button is not needed */
-#card:not(.dock) .cardfold {
+/* folded (as it starts) it is just its header: a small pill with the name, open and close */
+#card.folded .cardbody {
   display: none;
 }
-#card.dock.folded .cardbody {
-  display: none;
+#card.folded:not(.dock) {
+  width: auto;
+  max-width: 264px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 999px;
+}
+#card:not(.dock) {
+  width: 232px;
 }
 .btn.cardfold {
   margin-left: auto;
+  min-width: 28px;
   min-height: 28px;
+  padding: 2px 6px;
 }
 /* docked, the card is wide and short: as many columns of fields as fit */
 #card.dock .grid2 {
@@ -694,7 +702,7 @@ main {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px;
 }
 .cardhead h3 {
   margin: 0;

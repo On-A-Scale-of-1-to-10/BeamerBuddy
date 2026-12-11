@@ -688,16 +688,24 @@ main {
   flex-direction: column;
   gap: 8px;
 }
-/* docked, it can fold down to its header row; floating, the fold button is not needed */
-#card:not(.dock) .cardfold {
+/* folded (as it starts) it is just its header: a small pill with the name, open and close */
+#card.folded .cardbody {
   display: none;
 }
-#card.dock.folded .cardbody {
-  display: none;
+#card.folded:not(.dock) {
+  width: auto;
+  max-width: 264px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 999px;
+}
+#card:not(.dock) {
+  width: 232px;
 }
 .btn.cardfold {
   margin-left: auto;
+  min-width: 28px;
   min-height: 28px;
+  padding: 2px 6px;
 }
 /* docked, the card is wide and short: as many columns of fields as fit */
 #card.dock .grid2 {
@@ -707,7 +715,7 @@ main {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px;
 }
 .cardhead h3 {
   margin: 0;
@@ -16507,7 +16515,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
   var vh = 0;
   var chrome = [];
   var stale = true;
-  var folded = false;
+  var folded = true;
   var crowded = false;
   var returnTo = null;
   function initCard() {
@@ -16572,52 +16580,28 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     return x ? screenBox(x, W, H) : null;
   }
   function projCard(p) {
-    const m = modelOf2(p), id = (k) => `c-${p.id}-${k}`;
-    const { shV, shH, vLabel, hLabel, hasH } = shiftFields(p, m, lensOf2(p), { v: id("shiftV"), h: id("shiftH") });
-    const model = el("p", "note");
-    model.textContent = m ? m.name : "";
+    const id = (k) => `c-${p.id}-${k}`;
     const g = el("div", "grid2");
     g.append(
       fld("Height above ground", num(p, "h", { id: id("h"), min: -5, max: 100 })),
       fld("Turn (yaw) °", num(p, "yaw", { id: id("yaw"), kind: "n", step: 0.5, min: -360, max: 360 })),
       fld("Tilt (pitch) °", num(p, "pitch", { id: id("pitch"), kind: "n", step: 0.5, min: -90, max: 90 })),
-      fld("Zoom (throw ratio)", zoomSlider(p, id("zoom")), { wide: true, ro: "tr" }),
-      fld(vLabel, shV)
+      fld("Zoom (throw ratio)", zoomSlider(p, id("zoom")), { wide: true, ro: "tr" })
     );
-    if (hasH) g.append(fld(hLabel, shH));
-    g.append(fld("Target surface", sel(p, "target", targetOptions(p), { id: id("target") }), { wide: true }));
-    const r = el("div", "row");
-    r.append(
-      idd(
-        btn("Aim at target", () => fitProj(p, "aim")),
-        id("aim")
-      ),
-      idd(
-        btn("Zoom to fill", () => fitProj(p, "fill")),
-        id("fill")
-      ),
-      idd(
-        btn("Place level for target", () => fitProj(p, "place")),
-        id("place")
-      )
-    );
+    return [g, allSettings("proj", p.id, "x")];
+  }
+  function allSettings(tb, oid, k) {
     const more = btn(
-      "More settings",
+      "All settings",
       () => {
-        if (tab !== "proj") setTab("proj");
-        $(`#f-${p.id}-x`)?.focus();
+        if (tab !== tb) setTab(tb);
+        $(`#f-${oid}-${k}`)?.focus();
       },
       "linkbtn"
     );
-    more.id = id("more");
-    const pv = el("p", "verdict");
-    pv.dataset.ro = "pverdict";
-    return [model, g, r, more, pv];
+    more.id = `c-${oid}-more`;
+    return more;
   }
-  var idd = (b, id) => {
-    b.id = id;
-    return b;
-  };
   function screenCard(x) {
     const g = el("div", "grid2");
     const syncH = () => {
@@ -16635,23 +16619,9 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
         bd === "v" || bd === "both" ? "Height (along arc)" : "Height",
         num(x, "h", { id: `c-${x.id}-h`, min: 0.1, max: 300, on: "surf", after: () => x.aspect = "custom" })
       ),
-      fld("Bottom above ground", num(x, "elev", { id: `c-${x.id}-elev`, min: -10, max: 200, on: "surf" })),
-      fld("Facing (yaw °)", num(x, "yaw", { id: `c-${x.id}-yaw`, kind: "n", step: 1, min: -360, max: 360, on: "surf" })),
-      fld("Tilt °", num(x, "tilt", { id: `c-${x.id}-tilt`, kind: "n", step: 1, min: -90, max: 90, on: "surf" }))
+      fld("Bottom above ground", num(x, "elev", { id: `c-${x.id}-elev`, min: -10, max: 200, on: "surf" }))
     );
-    const more = btn(
-      "More settings",
-      () => {
-        if (tab !== "scr") setTab("scr");
-        $(`#f-${x.id}-w`)?.focus();
-      },
-      "linkbtn"
-    );
-    more.id = `c-${x.id}-more`;
-    const sv = el("p", "verdict");
-    sv.dataset.ro = "sverdict";
-    sv.innerHTML = screenVerdict(x);
-    return [g, more, sv];
+    return [g, allSettings("scr", x.id, "w")];
   }
   function buildCard() {
     if (!card) return;
@@ -16696,7 +16666,10 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     card.classList.toggle("folded", on);
     const b = card.querySelector(".cardfold");
     if (!b) return;
-    b.textContent = on ? "Show settings" : "Hide settings";
+    const t = on ? "Show settings" : "Hide settings";
+    b.textContent = on ? "▾" : "▴";
+    b.setAttribute("aria-label", t);
+    b.title = t;
     b.setAttribute("aria-expanded", on ? "false" : "true");
   }
   function measure() {

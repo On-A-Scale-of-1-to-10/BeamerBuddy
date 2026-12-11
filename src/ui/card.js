@@ -6,11 +6,10 @@ import { renderer, view } from '../scene/three.js';
 import { S, camera, tab } from '../state/live.js';
 import { camMode, povId } from './camera.js';
 import { aimDotXY, arrowXY, handleDrag } from './handles.js';
-import { shiftFields, fitProj, targetOptions, zoomSlider } from './panels/projectors.js';
-import { lensOf, modelOf } from '../state/bound.js';
+import { zoomSlider } from './panels/projectors.js';
 import { $, el } from './dom.js';
-import { helpFor, screenVerdict } from './help.js';
-import { btn, fld, num, refreshBound, sel, select, setTab } from './panel.js';
+import { helpFor } from './help.js';
+import { btn, fld, num, refreshBound, select, setTab } from './panel.js';
 /* the view is narrower than this: the card docks along its top or bottom instead of floating beside the object */
 const DOCK_W = 640;
 /* a card docked because every floating spot would cover a handle floats again only once a spot keeps this much more
@@ -28,8 +27,8 @@ let card,
   vh = 0,
   chrome = [],
   stale = true,
-  /* docked and folded down to its header (view only, never saved) */
-  folded = false,
+  /* folded down to its header, as it starts so it covers little of the view (view only, never saved) */
+  folded = true,
   /* docked though the view is wide enough, because floating it would cover the aim dot or height arrow (view only) */
   crowded = false,
   /* where focus was before it came into the card, for Escape to send it back */
@@ -115,57 +114,31 @@ function targetBox(t, W, H) {
   const x = S.screens.find((s) => s.id === t.obj.target);
   return x ? screenBox(x, W, H) : null;
 }
-/* the projector card: the everyday aim and zoom settings, with the panel's own labels' wording */
+/* the projector card: aim, height and zoom only, so it stays small; the rest is in the panel, one click away */
 function projCard(p) {
-  const m = modelOf(p),
-    id = (k) => `c-${p.id}-${k}`;
-  const { shV, shH, vLabel, hLabel, hasH } = shiftFields(p, m, lensOf(p), { v: id('shiftV'), h: id('shiftH') });
-  const model = el('p', 'note');
-  model.textContent = m ? m.name : '';
+  const id = (k) => `c-${p.id}-${k}`;
   const g = el('div', 'grid2');
   g.append(
     fld('Height above ground', num(p, 'h', { id: id('h'), min: -5, max: 100 })),
     fld('Turn (yaw) °', num(p, 'yaw', { id: id('yaw'), kind: 'n', step: 0.5, min: -360, max: 360 })),
     fld('Tilt (pitch) °', num(p, 'pitch', { id: id('pitch'), kind: 'n', step: 0.5, min: -90, max: 90 })),
     fld('Zoom (throw ratio)', zoomSlider(p, id('zoom')), { wide: true, ro: 'tr' }),
-    fld(vLabel, shV),
   );
-  /* the same label as the panel's; shown when the panel's H field is in use (a lens with no H shift leaves it out) */
-  if (hasH) g.append(fld(hLabel, shH));
-  g.append(fld('Target surface', sel(p, 'target', targetOptions(p), { id: id('target') }), { wide: true }));
-  const r = el('div', 'row');
-  /* ids of their own, so a button that redraws the card gets focus back */
-  r.append(
-    idd(
-      btn('Aim at target', () => fitProj(p, 'aim')),
-      id('aim'),
-    ),
-    idd(
-      btn('Zoom to fill', () => fitProj(p, 'fill')),
-      id('fill'),
-    ),
-    idd(
-      btn('Place level for target', () => fitProj(p, 'place')),
-      id('place'),
-    ),
-  );
+  return [g, allSettings('proj', p.id, 'x')];
+}
+/* the link to the object's full settings in the side panel, focusing its first field there */
+function allSettings(tb, oid, k) {
   const more = btn(
-    'More settings',
+    'All settings',
     () => {
-      if (tab !== 'proj') setTab('proj');
-      $(`#f-${p.id}-x`)?.focus();
+      if (tab !== tb) setTab(tb);
+      $(`#f-${oid}-${k}`)?.focus();
     },
     'linkbtn',
   );
-  more.id = id('more');
-  const pv = el('p', 'verdict');
-  pv.dataset.ro = 'pverdict';
-  return [model, g, r, more, pv];
+  more.id = `c-${oid}-more`;
+  return more;
 }
-const idd = (b, id) => {
-  b.id = id;
-  return b;
-};
 function screenCard(x) {
   const g = el('div', 'grid2');
   /* the same aspect lock as the panel: a new width keeps the aspect ratio, a new height makes it custom. The card's
@@ -186,22 +159,8 @@ function screenCard(x) {
       num(x, 'h', { id: `c-${x.id}-h`, min: 0.1, max: 300, on: 'surf', after: () => (x.aspect = 'custom') }),
     ),
     fld('Bottom above ground', num(x, 'elev', { id: `c-${x.id}-elev`, min: -10, max: 200, on: 'surf' })),
-    fld('Facing (yaw °)', num(x, 'yaw', { id: `c-${x.id}-yaw`, kind: 'n', step: 1, min: -360, max: 360, on: 'surf' })),
-    fld('Tilt °', num(x, 'tilt', { id: `c-${x.id}-tilt`, kind: 'n', step: 1, min: -90, max: 90, on: 'surf' })),
   );
-  const more = btn(
-    'More settings',
-    () => {
-      if (tab !== 'scr') setTab('scr');
-      $(`#f-${x.id}-w`)?.focus();
-    },
-    'linkbtn',
-  );
-  more.id = `c-${x.id}-more`;
-  const sv = el('p', 'verdict');
-  sv.dataset.ro = 'sverdict';
-  sv.innerHTML = screenVerdict(x);
-  return [g, more, sv];
+  return [g, allSettings('scr', x.id, 'w')];
 }
 /* rebuild the card for the current selection, or hide it. Never moves focus: a card field that had it gets it back */
 export function buildCard() {
@@ -226,7 +185,7 @@ export function buildCard() {
   h.id = 'card-title';
   h.textContent = t.obj.name;
   const oid = t.obj.id;
-  /* docked, the card can fold down to this header row to show more of the view */
+  /* the card folds down to this header row to show more of the view */
   const fold = btn('', () => setFolded(!folded), 'btn sm ghost cardfold');
   fold.id = `c-${oid}-fold`;
   fold.setAttribute('aria-controls', 'card-body');
@@ -244,13 +203,16 @@ export function buildCard() {
   card.hidden = false;
   if (focusId) document.getElementById(focusId)?.focus();
 }
-/* fold the docked card down to its header, or open it again */
+/* fold the card down to its header, or open it again */
 function setFolded(on) {
   folded = on;
   card.classList.toggle('folded', on);
   const b = card.querySelector('.cardfold');
   if (!b) return;
-  b.textContent = on ? 'Show settings' : 'Hide settings';
+  const t = on ? 'Show settings' : 'Hide settings';
+  b.textContent = on ? '▾' : '▴';
+  b.setAttribute('aria-label', t);
+  b.title = t;
   b.setAttribute('aria-expanded', on ? 'false' : 'true');
 }
 /* the view's size and its controls' boxes in view pixels (hidden ones left out) */
