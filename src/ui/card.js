@@ -18,7 +18,7 @@ const UNDOCK_PAD = 24;
 /* docked, the card's least height (its header and a row of fields) however short the view is */
 const DOCK_MIN_H = 120;
 /* the view's controls the card must leave usable: the toolbar, the HUD chips and the legend */
-const CHROME = ['.viewbtns', '.hud', '#legend'];
+const CHROME = ['.viewbtns', '.hud', '#legend', '#hint', '#perf'];
 let card,
   built = '',
   last = null,

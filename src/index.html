@@ -58,7 +58,26 @@
       <div id="labels"></div>
       <div id="card" role="group" hidden></div>
       <div id="handles"></div>
-      <div class="hud"><div class="chip" id="hint">Click an object to change it · drag space to orbit · click empty space to deselect · WASD to walk, Q/E down/up, Shift for faster</div><div class="chip" id="perf"></div><div class="ghelp" id="guideHelp" hidden><b>Guide tool on</b><dl>
+      <div class="viewtop">
+        <div class="viewbtns">
+          <div class="vgrp">
+            <div class="seg" id="dispSeg" role="group" aria-label="Surface display"><button data-v="lum">Luminance</button><button data-v="edges">Image edges</button><button data-v="content">Content</button></div>
+            <div class="seg" id="camSeg" role="group" aria-label="Camera"><button data-v="orbit">Orbit</button><button data-v="top">Top</button><button data-v="pov">Lens view</button></div>
+          </div>
+          <div class="vgrp">
+            <button class="btn sm" id="beamBtn" aria-pressed="true">Beams</button>
+            <button class="btn sm" id="measBtn" aria-pressed="false" title="Measure between any two points: click one, then another. Snaps to projector lenses, screen corners and edges, people, risers, walls and the floor. Measurements stay and follow the objects.">Measure</button>
+            <button class="btn sm" id="guideBtn" aria-pressed="false" title="Tape-measure guides: click a wall, screen or the floor and drag out a dotted floor line at a distance from the wall. Type a number while dragging for an exact distance, V for a vertical line, Esc to cancel.">Guide</button>
+            <details class="vmenu" id="viewMenu">
+              <summary class="btn sm">View options</summary>
+              <div class="vmenu-pop" role="group" aria-label="View options">
+                <button class="btn sm" id="dimBtn" aria-pressed="true" title="Distances for the selected object: height, the nearest walls and its screen. Click a number to type an exact distance and the object moves there.">Dims</button>
+                <button class="btn sm" id="fastBtn" aria-pressed="true" title="While the camera moves: render at lower resolution and hide beams, image-edge outlines, model edges, dimensions and labels. Full detail returns when the camera stops.">Fast orbit</button>
+              </div>
+            </details>
+          </div>
+        </div>
+        <div class="hud"><div class="ghelp" id="guideHelp" hidden><b>Guide tool on</b><dl>
         <dt>Click + drag</dt><dd>From a wall or screen into the room; on the floor, measures from the nearest wall</dd>
         <dt>Click, move, click</dt><dd>Same, without holding the button</dd>
         <dt><kbd>0–9</kbd> <kbd>Enter</kbd></dt><dd>Type an exact distance while placing</dd>
@@ -67,19 +86,13 @@
         <dt><kbd>Del</kbd> / <span style="color:var(--bad)">×</span></dt><dd>Delete the selected guide</dd>
         <dt><kbd>Alt</kbd> + drag</dt><dd>Move objects without snapping</dd>
         <dt><kbd>Esc</kbd></dt><dd>Cancel; again to leave the tool</dd></dl></div>
-      <div class="chip" id="dimnote" hidden>Click an underlined number to type a distance</div></div>
-      <div class="viewbtns">
-        <div class="seg" id="dispSeg" role="group" aria-label="Surface display"><button data-v="lum">Luminance</button><button data-v="edges">Image edges</button><button data-v="content">Content</button></div>
-        <div class="seg" id="camSeg" role="group" aria-label="Camera"><button data-v="orbit">Orbit</button><button data-v="top">Top</button><button data-v="pov">Lens view</button></div>
-        <button class="btn sm" id="beamBtn" aria-pressed="true">Beams</button>
-        <button class="btn sm" id="measBtn" aria-pressed="false" title="Measure between any two points: click one, then another. Snaps to projector lenses, screen corners and edges, people, risers, walls and the floor. Measurements stay and follow the objects.">Measure</button>
-        <button class="btn sm" id="guideBtn" aria-pressed="false" title="Tape-measure guides: click a wall, screen or the floor and drag out a dotted floor line at a distance from the wall. Type a number while dragging for an exact distance, V for a vertical line, Esc to cancel.">Guide</button>
-        <button class="btn sm" id="fastBtn" aria-pressed="true" title="While the camera moves: render at lower resolution and hide beams, image-edge outlines, model edges, dimensions and labels. Full detail returns when the camera stops.">Fast orbit</button>
-        <div class="brk"></div>
-        <button class="btn sm" id="dimBtn" aria-pressed="true" title="Distances for the selected object: height, the nearest walls and its screen. Click a number to type an exact distance and the object moves there.">Dims</button>
+        <div class="chip" id="dimnote" hidden>Click an underlined number to type a distance</div></div>
       </div>
       <div id="shiftAlert" role="status" aria-live="polite" hidden></div>
-      <div id="legend"></div>
+      <div class="viewbot">
+        <div id="legend"></div>
+        <div class="status"><div class="chip" id="hint">Click an object to change it · drag space to orbit · click empty space to deselect · WASD to walk, Q/E down/up, Shift for faster</div><div class="chip" id="perf"></div></div>
+      </div>
     </section>
     <aside>
       <div class="tabs" role="tablist">

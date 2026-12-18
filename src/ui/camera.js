@@ -119,6 +119,17 @@ export function initCamera() {
       localStorage.setItem('throwline:fastcam', fastCam ? '1' : '0');
     } catch (e) {}
   });
+  /* the View options menu closes on a click elsewhere, or Escape (focus goes back to its button) */
+  const vm = $('#viewMenu');
+  document.addEventListener('pointerdown', (e) => {
+    if (vm.open && !vm.contains(e.target)) vm.open = false;
+  });
+  vm.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !vm.open) return;
+    e.stopPropagation();
+    vm.open = false;
+    $('summary', vm).focus();
+  });
   $('#beamBtn').addEventListener('click', () => {
     S.beams = !S.beams;
     $('#beamBtn').setAttribute('aria-pressed', S.beams);

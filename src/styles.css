@@ -801,14 +801,53 @@ main {
 .dtag .d {
   color: var(--muted);
 }
-.hud {
+/* the 3D view's controls: a toolbar along the top (tool notes under it), the legend and status along the bottom.
+   The rows let clicks through to the view; only their pieces take them */
+.viewtop,
+.viewbot {
   position: absolute;
   left: 10px;
+  right: 10px;
+  display: flex;
+  gap: 6px;
+  pointer-events: none;
+}
+.viewtop {
   top: 10px;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.viewbot {
+  bottom: 10px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+.viewtop > *,
+.viewbot > *,
+.status > * {
+  pointer-events: auto;
+}
+.hud {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-width: calc(100% - 20px);
+  max-width: 100%;
+}
+.hud:not(:has(> :not([hidden]))) {
+  display: none;
+}
+/* the hint and timing chips, bottom right; they wrap their text rather than run under the legend */
+.status {
+  flex: 1 1 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  pointer-events: none;
+}
+.status .chip {
+  width: auto;
 }
 .chip {
   font-family: var(--f-mono);
@@ -822,14 +861,14 @@ main {
   max-width: 100%;
 }
 #legend {
-  position: absolute;
-  left: 10px;
-  bottom: 10px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 8px 10px;
-  max-width: calc(100% - 20px);
+  max-width: 100%;
+}
+#legend:empty {
+  display: none;
 }
 #legend canvas {
   width: 260px;
@@ -953,17 +992,64 @@ main {
   background: var(--bad);
 }
 .viewbtns {
-  position: absolute;
-  right: 10px;
-  top: 10px;
+  align-self: flex-end;
+  display: flex;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+/* an on toggle (Beams, Measure) reads like the segmented buttons beside it; Guide keeps its own colour */
+.vgrp > .btn[aria-pressed='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+/* each group (what the view shows; tools) stays on one line and wraps as a whole */
+.vgrp {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
   justify-content: flex-end;
 }
-.viewbtns .brk {
-  flex-basis: 100%;
-  height: 0;
+.vmenu {
+  position: relative;
+}
+.vmenu > summary {
+  list-style: none;
+}
+.vmenu > summary::-webkit-details-marker {
+  display: none;
+}
+.vmenu > summary::after {
+  content: ' ▾';
+}
+.vmenu[open] > summary {
+  border-color: var(--edge);
+}
+.vmenu-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  background: var(--raise);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+}
+.vmenu-pop .btn {
+  text-align: left;
+  white-space: nowrap;
+}
+.vmenu-pop .btn::before {
+  content: '☐ ';
+}
+.vmenu-pop .btn[aria-pressed='true']::before {
+  content: '☑ ';
 }
 aside {
   display: flex;
