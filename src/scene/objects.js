@@ -2,7 +2,7 @@
 import { D2R, PI } from '../core/units.js';
 import { V, arcOf, arcVOf, groundY, lensPos, personBase, riserMatrix, screenMatrix, screenWorld } from './geometry.js';
 import { disposeGroup } from './surfaces.js';
-import { figMat, figureFor } from './figures.js';
+import { FAR, figMat, figureFor } from './figures.js';
 import { G, TC } from './three.js';
 import { PT } from '../state/plan.js';
 import { S, pickables, setPickables } from '../state/live.js';
@@ -91,9 +91,13 @@ export function buildObjects() {
     /* shoulders wider than chest, and a nose, so you can see which way someone faces (display only: shadow checks use round capsules) */
     const fig = figureFor(h);
     if (fig) {
-      const m = new THREE.Mesh(fig.geo, selP ? mat : figMat);
-      m.scale.setScalar(H / fig.h);
-      g.add(m);
+      const lod = new THREE.LOD();
+      [fig.geo, fig.far].forEach((geo, i) => {
+        const m = new THREE.Mesh(geo, selP ? mat : figMat);
+        m.scale.setScalar(H / fig.h);
+        lod.addLevel(m, i * FAR);
+      });
+      g.add(lod);
     } else {
       const body = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.75, r * 0.9, H - headR * 2.2, 14), mat);
       body.position.y = (H - headR * 2.2) / 2;
