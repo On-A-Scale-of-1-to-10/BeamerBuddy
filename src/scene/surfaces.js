@@ -21,7 +21,7 @@ import { S, pickables, setPickables, setSurfaces, surfaces } from '../state/live
 /* ---------- surfaces (sampled grids) ---------- */
 export function disposeGroup(g) {
   g.traverse((o) => {
-    if (o.geometry) o.geometry.dispose();
+    if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
     const ms = [].concat(o.material || [], o.userData.mat0 || []);
     ms.forEach((m) => {
       if (!m.userData.shared) m.dispose();

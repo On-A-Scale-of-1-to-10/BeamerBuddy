@@ -2,6 +2,7 @@
 import { D2R, PI } from '../core/units.js';
 import { V, arcOf, arcVOf, groundY, lensPos, personBase, riserMatrix, screenMatrix, screenWorld } from './geometry.js';
 import { disposeGroup } from './surfaces.js';
+import { figMat, figureFor } from './figures.js';
 import { G, TC } from './three.js';
 import { PT } from '../state/plan.js';
 import { S, pickables, setPickables } from '../state/live.js';
@@ -88,17 +89,24 @@ export function buildObjects() {
     const smat = new THREE.MeshLambertMaterial({ color: TC['--edge'] });
     const headR = Math.min(0.11, H * 0.08);
     /* shoulders wider than chest, and a nose, so you can see which way someone faces (display only: shadow checks use round capsules) */
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.75, r * 0.9, H - headR * 2.2, 14), mat);
-    body.position.y = (H - headR * 2.2) / 2;
-    body.scale.z = 0.7;
-    g.add(body);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(headR, 14, 10), mat);
-    head.position.y = H - headR;
-    g.add(head);
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(headR * 0.5, headR * 1.3, 8), smat);
-    nose.rotation.x = PI / 2;
-    nose.position.set(0, H - headR * 1.05, headR * 1.35);
-    g.add(nose);
+    const fig = figureFor(h);
+    if (fig) {
+      const m = new THREE.Mesh(fig.geo, selP ? mat : figMat);
+      m.scale.setScalar(H / fig.h);
+      g.add(m);
+    } else {
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.75, r * 0.9, H - headR * 2.2, 14), mat);
+      body.position.y = (H - headR * 2.2) / 2;
+      body.scale.z = 0.7;
+      g.add(body);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(headR, 14, 10), mat);
+      head.position.y = H - headR;
+      g.add(head);
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(headR * 0.5, headR * 1.3, 8), smat);
+      nose.rotation.x = PI / 2;
+      nose.position.set(0, H - headR * 1.05, headR * 1.35);
+      g.add(nose);
+    }
     if (t.seat === 'chair') {
       const c = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), smat);
       c.position.set(0, 0.225, -0.12);
@@ -118,7 +126,7 @@ export function buildObjects() {
       w2.position.x = -r * 0.9;
       g.add(w2);
     }
-    if (h.type === 'arms') {
+    if (h.type === 'arms' && !fig) {
       const a = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.7, 8), mat);
       a.position.set(0.18, H - 0.35, 0);
       g.add(a);

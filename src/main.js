@@ -27,6 +27,7 @@ import { initCrowds } from './ui/panels/crowds.js';
 import { initOptionsPanel, saveOption } from './ui/panels/options.js';
 import { closeSheet, initProposal, openSheet } from './ui/panels/proposal.js';
 import { initWizard, openWizard } from './ui/wizard.js';
+import { loadFigures } from './scene/figures.js';
 
 /* Start-up. Each init*() sets up one part of the page (DOM listeners, three.js objects). They run in the order the
    original single-file app ran them, which some of them depend on: keep it. */
@@ -78,6 +79,10 @@ setTab(tab);
 dirty.surf = dirty.objs = false;
 dirty.compute = false;
 loop();
+loadFigures().then(
+  () => (dirty.objs = true),
+  (e) => console.warn('Audience figures did not load; using simple shapes.', e),
+);
 if (freshVisit) {
   if (!wizardSeen()) openWizard();
 }

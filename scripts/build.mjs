@@ -31,6 +31,7 @@ export async function build({ debug = false, write = true, outFile, template } =
     legalComments: 'inline',
     write: false,
     plugins: [debugPlugin],
+    loader: { '.glb': 'binary' },
     logLevel: 'silent',
     // the original single-file script ran in strict mode; esbuild's IIFE output doesn't add it
     banner: { js: "'use strict';" },

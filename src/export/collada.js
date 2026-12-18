@@ -1,4 +1,5 @@
 // Export to SketchUp: a COLLADA .dae (Z up, metres) lined up with the imported model, with the heatmap as a texture.
+import { figOpt } from '../scene/figures.js';
 import { picEdge } from '../core/keystone.js';
 import { D2R, clamp } from '../core/units.js';
 import { downloadBlob, makeZip } from './zip.js';
@@ -281,7 +282,9 @@ export function collectExport(opt) {
   if (opt.proj || opt.ppl) {
     const keep = S.sel;
     S.sel = null;
+    figOpt.off = true;
     buildObjects();
+    figOpt.off = false;
     S.sel = keep;
     dirty.objs = true;
     G.objs.updateMatrixWorld(true);
